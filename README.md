@@ -11,7 +11,7 @@ Choose the Moho scripts you want to load at Moho run time. Feature rich and FREE
 <img width="1359" height="832" alt="splash screen" src="https://github.com/user-attachments/assets/e7124ab8-315a-4750-b9b5-27ce94374922" />
 
 ## Main Features 
-<img width="1359" height="832" alt="launcher features" src="https://github.com/user-attachments/assets/eafc0494-d275-4b79-91af-567ae775d515" />
+<img width="1330" height="799" alt="launcher 1 2 0 windows" src="https://github.com/user-attachments/assets/2b65286e-805f-49a7-9dd0-415230063fee" />
 
 ## Complete List of Features (this section written by AI)
 
