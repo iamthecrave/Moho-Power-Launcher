@@ -220,6 +220,22 @@ $up.ContentFolder = $S2.ContentFolder
 Check 'switching folders took it out of content3' (-not (Test-Path (Join-Path $C3 'scripts/tool/ab_a_tool.lua')))
 $MPL.DataDir = $machineA.DataDir; $MPL.Settings = $machineA.Settings; $MPL.Log = $machineA.Log
 
+Write-Host "`n== Hide/Show"
+$hs = MPL-LoadSettings
+$hs.Selected = [string[]]@('ab_a_tool', 'ef_btn')
+MPL-SaveSettings $hs
+$hs = MPL-LoadSettings
+Check 'nothing hidden at first' (@($hs.Hidden).Count -eq 0)
+$was = @(MPL-SaveHidden $hs @('ef_btn', 'loose_one'))
+$hs = MPL-LoadSettings
+Check 'hidden list saved (shared)' ((@($hs.Hidden) -join ',') -eq 'ef_btn,loose_one')
+Check 'a hidden ticked script is unticked' ((@($hs.Selected) -join ',') -eq 'ab_a_tool')
+Check 'and reported as was ticked' ((@($was) -join ',') -eq 'ef_btn')
+Check 'one hidden script saves as a list' (@((MPL-SaveHidden $hs @('ef_btn'))).Count -eq 0 -and (@((MPL-LoadSettings).Hidden).Count -eq 1))
+[void](MPL-SaveHidden $hs @())
+Check 'show all again' (@((MPL-LoadSettings).Hidden).Count -eq 0)
+Check 'still in the library' (@(MPL-ReadMaster $S | Where-Object { $_.Key -eq 'ef_btn' }).Count -eq 1)
+
 Write-Host "`n== log"
 MPL-Log 'tést'; MPL-SaveLog
 Check 'log written as UTF-8' ((Get-Content $MPL.Log -Encoding UTF8 | Select-Object -Last 1) -like '*tést')

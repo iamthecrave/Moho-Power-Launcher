@@ -1,4 +1,4 @@
-# #10 tests: a script copy in Moho the launcher didn't install, with a different library version.
+﻿# #10 tests: a script copy in Moho the launcher didn't install, with a different library version.
 $ErrorActionPreference = 'Stop'
 $Root = Join-Path ([IO.Path]::GetTempPath()) ('mplr_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $Root | Out-Null

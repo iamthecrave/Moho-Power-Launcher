@@ -282,6 +282,13 @@ try {
         MPL-SaveLog
         if ($added.Count -gt 0) { Show-AddedNotice $added }
         $S = MPL-LoadSettings                     # the ticks changed
+        # Installed again through Moho: you want it, so a hidden script shows again
+        $back = @($added | ForEach-Object { $_.Key } | Where-Object { @($S.Hidden) -contains $_ })
+        if ($back.Count -gt 0) {
+            $S.Hidden = [string[]]@($S.Hidden | Where-Object { $back -notcontains $_ })
+            MPL-SaveSettings $S
+            MPL-Log "Shown again (installed through Moho): $($back -join ', ')"
+        }
     }
 } catch {
     [void](MPL-Box ("Couldn't check for scripts installed through Moho: " + $_.Exception.Message) 'Warning')
@@ -292,7 +299,10 @@ try {
 #  The library and what's ticked
 # ==========================================================================
 
-$Items = @(MPL-ReadMaster $S)
+$AllItems = @(MPL-ReadMaster $S)
+# Hide/Show...: hidden scripts stay in the library but aren't shown here, so they aren't installed
+$Hidden = @($S.Hidden)
+$Items = @($AllItems | Where-Object { $Hidden -notcontains $_.Key })
 $PreviouslyTicked = @($S.Selected)
 
 # What's ticked, for every script, shown or hidden by a search: key -> $true
@@ -318,7 +328,7 @@ function Save-Choices([string[]]$tickedKeys) {
 $FixedColumns = $MPL.FixedColumns
 $MyColumns = @($S.MyColumns)
 $columnsChanged = $false
-foreach ($column in ($Items | ForEach-Object { $_.Group } | Sort-Object -Unique)) {
+foreach ($column in ($AllItems | ForEach-Object { $_.Group } | Sort-Object -Unique)) {
     if ($FixedColumns -contains $column -or $MyColumns -contains $column) { continue }
     if ($MyColumns.Count -lt $MPL.MaxMyColumns) { $MyColumns += $column; $columnsChanged = $true }
 }
@@ -396,7 +406,7 @@ function Show-ColumnsDialog {
         return $true
     }
     function Relabel([string]$from, [string]$to) {
-        foreach ($item in $Items) {
+        foreach ($item in $AllItems) {                      # hidden scripts too
             if ($item.Group -eq $from -and -not $item.Loose) { MPL-WriteLabel $item.Path $to $item.Name }
         }
     }
@@ -672,6 +682,7 @@ for ($i = 0; $i -lt $FixedColumns.Count; $i++) {
 if ($Items.Count -eq 0) {
     $empty = New-Object System.Windows.Forms.Label
     $empty.Text = "Your script library is empty.`n`nClick  Install script...  (top right) to add a script you downloaded, or one you already installed with Moho's own Scripts > Install Script."
+    if ($AllItems.Count -gt 0) { $empty.Text = "All your scripts are hidden.`n`nClick  Hide/Show...  (top right) to show them again." }
     $empty.Font = New-Object System.Drawing.Font('Segoe UI', 11)
     $empty.TextAlign = 'MiddleCenter'
     $empty.BackColor = [System.Drawing.SystemColors]::Control
@@ -782,9 +793,9 @@ function Set-Tint($button, [int[]]$rgb) {
     $button.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb([int]($rgb[0] * 0.93), [int]($rgb[1] * 0.93), [int]($rgb[2] * 0.93))
 }
 $W = $form.ClientSize.Width
-$groupConfig = New-TopGroup 8 478
-$groupFind   = New-TopGroup 492 436
-$groupTools  = New-TopGroup 934 ($W - 942)
+$groupConfig = New-TopGroup 8 434
+$groupFind   = New-TopGroup 448 422
+$groupTools  = New-TopGroup 876 ($W - 884)
 
 $configLabel = New-Object System.Windows.Forms.Label
 $configLabel.Text = 'Configuration:'
@@ -794,10 +805,10 @@ $configLabel.Location = New-Object System.Drawing.Point(8, 22)
 $configList = New-Object System.Windows.Forms.ComboBox
 $configList.DropDownStyle = 'DropDownList'
 $configList.Location = New-Object System.Drawing.Point(101, 18)
-$configList.Size = New-Object System.Drawing.Size(180, 28)
+$configList.Size = New-Object System.Drawing.Size(160, 28)
 
-$saveConfig   = New-Button 'Save as...' 96 289 16
-$deleteConfig = New-Button 'Delete'     76 391 16
+$saveConfig   = New-Button 'Save as...' 90 267 16
+$deleteConfig = New-Button 'Delete'     64 362 16
 $groupConfig.Controls.AddRange(@($configLabel, $configList, $saveConfig, $deleteConfig))
 
 # Search box (Ctrl+F). Enter and Esc stay in the box: Enter must not launch Moho, Esc clears it.
@@ -837,14 +848,16 @@ $form.Add_KeyDown({
     if ($e.Control -and $e.KeyCode -eq 'F') { [void]$searchBox.Focus(); $searchBox.SelectAll(); $e.SuppressKeyPress = $true }
 })
 
-$columnsButton  = New-Button 'Columns...'         96 228 16
-$settingsButton = New-Button 'Settings...'        96 330 16
+$columnsButton  = New-Button 'Columns...'         92 226 16
+$settingsButton = New-Button 'Settings...'        92 322 16
 $groupFind.Controls.AddRange(@($columnsButton, $settingsButton))
-$sortButton     = New-Button 'Sort toolbar...'   112 10 15 32
-$installButton  = New-Button 'Install script...' 124 ($groupTools.Width - 134) 15 32
+$sortButton     = New-Button 'Sort toolbar...'    98 8 15 32
+$hideButton     = New-Button 'Hide/Show...'       86 111 15 32
+$installButton  = New-Button 'Install script...' 108 ($groupTools.Width - 116) 15 32
 Set-Tint $sortButton    @(214, 240, 214)   # green, like the ticked rows in Sort toolbar
+Set-Tint $hideButton    @(250, 214, 214)   # red, like the hidden rows in Hide/Show
 Set-Tint $installButton @(212, 226, 250)   # blue
-$groupTools.Controls.AddRange(@($sortButton, $installButton))
+$groupTools.Controls.AddRange(@($sortButton, $hideButton, $installButton))
 
 # Tooltips say what a control does (Doug, 28 Nov). Settings > Show tooltips switches them off.
 $tips.SetToolTip($configLabel,    'Select a custom set of scripts')
@@ -855,6 +868,9 @@ $tips.SetToolTip($columnsButton,  "Add, rename or remove your own columns`n•  
 $tips.SetToolTip($settingsButton, 'Set file locations')
 $tips.SetToolTip($sortButton,     "Arrange scripts on Moho's toolbar`n•  Assign scripts to toolbar groups`n•  Create your own toolbar groups`n•  Reorder scripts")
 $tips.SetToolTip($installButton,  'Install a downloaded script from a .zip file')
+$hiddenNote = ''
+if ($Hidden.Count -gt 0) { $hiddenNote = "`n•  Hidden now: $(@($AllItems | Where-Object { $Hidden -contains $_.Key }).Count)" }
+$tips.SetToolTip($hideButton,     "Hide scripts you don't use from this window`n•  They stay in your library`n•  Hidden scripts aren't installed in Moho$hiddenNote")
 $tips.Active = ($S.ShowTooltips -ne $false)
 
 $script:LoadingConfigs = $false
@@ -878,6 +894,7 @@ $installButton.Add_Click({  Close-For 'install' })
 $sortButton.Add_Click({     Close-For 'sort' })
 $settingsButton.Add_Click({ Close-For 'settings' })
 $columnsButton.Add_Click({  Close-For 'columns' })
+$hideButton.Add_Click({     Close-For 'hide' })
 
 $configList.Add_SelectedIndexChanged({
     $deleteConfig.Enabled = ($configList.SelectedIndex -ge 0)
@@ -978,6 +995,7 @@ if ($result -eq 'Retry') {
         switch ($what) {
             'install'  { & (Join-Path $PSScriptRoot 'MPL-InstallScript.ps1') }
             'sort'     { & (Join-Path $PSScriptRoot 'MPL-SortToolbar.ps1') }
+            'hide'     { & (Join-Path $PSScriptRoot 'MPL-HideShow.ps1') }
             'settings' { [void](Show-SettingsDialog) }
             'columns'  { Show-ColumnsDialog }
             'refresh'  { }

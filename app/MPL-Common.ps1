@@ -17,7 +17,7 @@
 # ---------- names and places ----------
 $MPL = @{}
 $MPL.Name      = 'Moho Power Launcher'
-$MPL.Version   = '1.2.0'
+$MPL.Version   = '1.3.0a'
 $MPL.MutexName = 'Local\MohoPowerLauncher.Running'   # held while a launcher window is open
 
 $MPL.AppDir   = $PSScriptRoot
@@ -255,6 +255,7 @@ function MPL-Flatten($value) {
 #  LooseMenuFolder  Scripts-menu folder for single .lua files
 #  Selected, LastConfiguration, Configurations: what is ticked, and saved sets
 #  LeaveAlone       scripts installed through Moho that you chose not to add ("Not these")
+#  Hidden           scripts kept in the library but not shown in the launcher (Hide/Show...)
 
 function MPL-SharedDir([string]$contentFolder) {
     return (Join-Path $contentFolder $MPL.SharedName)
@@ -323,8 +324,9 @@ function MPL-LoadSettings {
         LastConfiguration = ''
         Configurations    = [ordered]@{}
         LeaveAlone        = @()
-        KeepMine          = @()
-        ShowTooltips      = $true   # Settings > Show tooltips    # "rel|hash": keep your own copy instead of this library version (#10)
+        KeepMine          = @()     # "rel|hash": keep your own copy instead of this library version (#10)
+        Hidden            = @()     # Hide/Show...: library scripts the launcher doesn't show (or install)
+        ShowTooltips      = $true   # Settings > Show tooltips
     }
 
     # 1. this computer's settings (1.0.0 kept everything here)
@@ -358,6 +360,7 @@ function MPL-LoadSettings {
     $s.Columns  = MPL-Flatten $s.Columns
     $s.MyColumns = MPL-Flatten $s.MyColumns
     $s.KeepMine = MPL-Flatten $s.KeepMine
+    $s.Hidden   = MPL-Flatten $s.Hidden
     # 1.0/1.1 kept every column in Columns: anything beyond the fixed ones becomes one of yours
     foreach ($c in $s.Columns) {
         if ($MPL.FixedColumns -notcontains $c -and $s.MyColumns -notcontains $c -and $s.MyColumns.Count -lt $MPL.MaxMyColumns) {
@@ -1530,4 +1533,24 @@ function MPL-SearchMatch([string]$text, $search) {
     foreach ($w in $search.Want) { if (-not $text.Contains($w)) { return $false } }
     foreach ($w in $search.Not)  { if ($text.Contains($w)) { return $false } }
     return $true
+}
+
+
+# ==========================================================================
+#  Hide/Show...
+# ==========================================================================
+#  A hidden script stays in the library but isn't shown in the launcher, so it isn't installed
+#  either: if it was ticked, the next Launch Moho takes its files out of Moho (only the files
+#  the launcher put there). Showing it again brings it back, unticked.
+
+# Save which scripts are hidden. Returns the keys that were ticked and are now hidden.
+function MPL-SaveHidden($s, $hiddenKeys) {
+    $flat = MPL-Flatten $hiddenKeys                       # (a plain list: don't pipe it whole)
+    $hidden = [string[]]@($flat | Where-Object { $_ } | Sort-Object -Unique)
+    $selected = MPL-Flatten $s.Selected
+    $wasTicked = [string[]]@($selected | Where-Object { $hidden -contains $_ })
+    $s.Hidden = $hidden
+    $s.Selected = [string[]]@($selected | Where-Object { $hidden -notcontains $_ })
+    MPL-SaveSettings $s
+    return $wasTicked                                     # callers wrap it in @()
 }

@@ -1,0 +1,179 @@
+﻿# ==========================================================================
+#  Moho Power Launcher - Hide/Show
+#  Lists every script in your library. Hide the ones you don't use: they stay
+#  in the library but the launcher doesn't show them, so it doesn't install
+#  them either. Show brings a script back (unticked).
+#
+#  Copyright (C) 2026 Cheesoid: Doug Craven and Claude (an AI model by Anthropic)
+#  PolyForm Noncommercial License 1.0.0 - see LICENSE
+# ==========================================================================
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'MPL-Common.ps1')
+$Icon = $null
+try { $Icon = New-Object System.Drawing.Icon (Join-Path $PSScriptRoot 'MohoPowerLauncher.ico') } catch {}
+
+$S = MPL-LoadSettings
+$Library = @(MPL-ReadMaster $S | Sort-Object Name)
+$WasHidden = @($S.Hidden)
+$Ticked = @($S.Selected)
+
+# key -> $true while this window is open; saved only by Save
+$HideNow = @{}
+foreach ($item in $Library) { if ($WasHidden -contains $item.Key) { $HideNow[$item.Key] = $true } }
+
+$HiddenColour = [System.Drawing.Color]::FromArgb(250, 205, 205)
+$ShownColour  = [System.Drawing.SystemColors]::Window
+
+
+# ---------- the window ----------
+
+$form = New-Object System.Windows.Forms.Form
+$form.Text = "$($MPL.Name) - Hide/Show"
+$form.StartPosition = 'CenterScreen'
+$form.FormBorderStyle = 'FixedDialog'
+$form.MaximizeBox = $false
+$form.MinimizeBox = $false
+$form.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
+$form.ClientSize = New-Object System.Drawing.Size(620, 600)
+if ($Icon) { $form.Icon = $Icon }
+
+$info = New-Object System.Windows.Forms.Label
+$info.Text = "Select scripts (Ctrl or Shift for several), then click Hide or Show. Hidden rows are red.`n" +
+             "Hidden scripts stay in your library, but the launcher doesn't show or install them."
+$info.Location = New-Object System.Drawing.Point(14, 10)
+$info.Size = New-Object System.Drawing.Size(592, 40)
+
+$list = New-Object System.Windows.Forms.ListView
+$list.View = 'Details'
+$list.FullRowSelect = $true
+$list.MultiSelect = $true
+$list.HideSelection = $false
+$list.GridLines = $true
+$list.Location = New-Object System.Drawing.Point(14, 54)
+$list.Size = New-Object System.Drawing.Size(592, 470)
+[void]$list.Columns.Add('Script', 300)
+[void]$list.Columns.Add('Column', 140)
+[void]$list.Columns.Add('Status', 128)
+
+$hiddenOnly = New-Object System.Windows.Forms.CheckBox
+$hiddenOnly.Text = 'Show hidden only'
+$hiddenOnly.AutoSize = $true
+$hiddenOnly.Location = New-Object System.Drawing.Point(16, 536)
+
+function New-Button([string]$text, [int]$width, [int]$left, [int]$top) {
+    $b = New-Object System.Windows.Forms.Button
+    $b.Text = $text
+    $b.Size = New-Object System.Drawing.Size($width, 32)
+    $b.Location = New-Object System.Drawing.Point($left, $top)
+    $form.Controls.Add($b)
+    return $b
+}
+$hideButton = New-Button 'Hide' 90 160 530
+$showButton = New-Button 'Show' 90 256 530
+$save       = New-Button 'Save' 110 380 530
+$cancel     = New-Button 'Cancel' 110 496 530
+$save.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+$cancel.DialogResult = 'Cancel'
+$form.CancelButton = $cancel
+
+$count = New-Object System.Windows.Forms.Label
+$count.AutoSize = $true
+$count.ForeColor = [System.Drawing.SystemColors]::GrayText
+$count.Location = New-Object System.Drawing.Point(16, 572)
+
+$form.Controls.AddRange(@($info, $list, $hiddenOnly, $count))
+
+$tips = New-Object System.Windows.Forms.ToolTip
+$tips.SetToolTip($hideButton, "Hide the selected scripts`n•  They stay in your library`n•  A ticked one is taken out of Moho at the next Launch Moho")
+$tips.SetToolTip($showButton, "Show the selected scripts in the launcher again (unticked)")
+$tips.SetToolTip($hiddenOnly, 'List only the hidden scripts')
+$tips.Active = ($S.ShowTooltips -ne $false)
+
+
+# ---------- filling the list ----------
+
+$Sort = @{ Column = 0 }
+
+function Fill-List([bool]$keepSelection = $true) {
+    $keep = @{}
+    if ($keepSelection) { foreach ($row in $list.SelectedItems) { $keep[$row.Tag.Key] = $true } }
+    $rows = $Library
+    if ($Sort.Column -eq 1) { $rows = @($Library | Sort-Object Group, Name) }
+    if ($Sort.Column -eq 2) { $rows = @($Library | Sort-Object { -not $HideNow[$_.Key] }, Name) }
+    $list.BeginUpdate()
+    $list.Items.Clear()
+    foreach ($item in $rows) {
+        $hidden = [bool]$HideNow[$item.Key]
+        if ($hiddenOnly.Checked -and -not $hidden) { continue }
+        $row = New-Object System.Windows.Forms.ListViewItem ([string]$item.Name)
+        [void]$row.SubItems.Add([string]$item.Group)
+        $state = ''
+        if ($hidden) { $state = 'Hidden' }
+        elseif ($Ticked -contains $item.Key) { $state = 'ticked' }
+        [void]$row.SubItems.Add($state)
+        $row.Tag = $item
+        $row.ToolTipText = Split-Path $item.Path -Leaf
+        if ($hidden) { $row.BackColor = $HiddenColour } else { $row.BackColor = $ShownColour }
+        [void]$list.Items.Add($row)
+        if ($keep[$item.Key]) { $row.Selected = $true }
+    }
+    $list.EndUpdate()
+    $list.ShowItemToolTips = $true
+    $hiddenCount = @($Library | Where-Object { $HideNow[$_.Key] }).Count
+    $count.Text = "$($Library.Count) scripts  ·  $hiddenCount hidden"
+}
+
+function Set-Selected([bool]$hide) {
+    if ($list.SelectedItems.Count -eq 0) {
+        [void](MPL-Box 'Click a script in the list first (Ctrl or Shift for several).' 'Information')
+        return
+    }
+    foreach ($row in $list.SelectedItems) {
+        if ($hide) { $HideNow[$row.Tag.Key] = $true } else { $HideNow.Remove($row.Tag.Key) }
+    }
+    Fill-List $false                                 # unselected, so the red shows
+}
+
+$hideButton.Add_Click({ Set-Selected $true })
+$showButton.Add_Click({ Set-Selected $false })
+$hiddenOnly.Add_CheckedChanged({ Fill-List })
+$list.Add_ColumnClick({ param($sender, $e) $Sort.Column = $e.Column; Fill-List })
+$list.Add_DoubleClick({                              # double-click a row: hide it, or show it again
+    if ($list.SelectedItems.Count -ne 1) { return }
+    $key = $list.SelectedItems[0].Tag.Key
+    Set-Selected (-not $HideNow[$key])
+})
+$list.Add_KeyDown({
+    param($sender, $e)
+    if ($e.Control -and $e.KeyCode -eq 'A') {
+        foreach ($row in $list.Items) { $row.Selected = $true }
+        $e.SuppressKeyPress = $true
+    }
+})
+
+$save.Add_Click({
+    $nowHidden = @($Library | Where-Object { $HideNow[$_.Key] } | ForEach-Object { $_.Key })
+    $newlyHidden = @($nowHidden | Where-Object { $WasHidden -notcontains $_ })
+    $shownAgain = @($Library | Where-Object { $WasHidden -contains $_.Key -and -not $HideNow[$_.Key] })
+    # hidden keys for scripts no longer in the library are dropped
+    $wasTicked = @(MPL-SaveHidden $S $nowHidden)
+    MPL-Log "Hide/Show: $($nowHidden.Count) hidden ($($newlyHidden.Count) newly), $($shownAgain.Count) shown again."
+    MPL-SaveLog
+    $tickedNames = @($Library | Where-Object { $wasTicked -contains $_.Key } | ForEach-Object { $_.Name })
+    if ($tickedNames.Count -gt 0) {
+        $names = ($tickedNames | Select-Object -First 8) -join "`n   "
+        if ($tickedNames.Count -gt 8) { $names += "`n   (and $($tickedNames.Count - 8) more)" }
+        [void](MPL-Box ("These hidden scripts were ticked:`n   $names`n`n" +
+                        "The next Launch Moho takes them out of Moho. They stay in your library: Show brings them back.") 'Information')
+    }
+    $form.DialogResult = 'OK'
+    $form.Close()
+})
+
+Fill-List
+[void]$form.ShowDialog()
+$form.Dispose()
