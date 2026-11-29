@@ -17,7 +17,7 @@
 # ---------- names and places ----------
 $MPL = @{}
 $MPL.Name      = 'Moho Power Launcher'
-$MPL.Version   = '1.3.0a'
+$MPL.Version   = '1.3.0b'
 $MPL.MutexName = 'Local\MohoPowerLauncher.Running'   # held while a launcher window is open
 
 $MPL.AppDir   = $PSScriptRoot
@@ -1553,4 +1553,22 @@ function MPL-SaveHidden($s, $hiddenKeys) {
     $s.Selected = [string[]]@($selected | Where-Object { $hidden -notcontains $_ })
     MPL-SaveSettings $s
     return $wasTicked                                     # callers wrap it in @()
+}
+
+# Delete one script from the library for good (Hide/Show > Delete..., after you type Yarp).
+# It's unticked and unhidden; the next Launch Moho takes the files the launcher put in Moho out
+# (as for any unticked script). A file you edited in Moho stays there, yours.
+function MPL-DeleteFromLibrary($s, $item) {
+    if (-not $item.Path -or -not (MPL-SameFolder (Split-Path $item.Path -Parent) $s.MasterFolder)) {
+        throw "'$($item.Path)' isn't in your script library."
+    }
+    $path = $item.Path
+    if (Test-Path -LiteralPath $path) {
+        MPL-Retry { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop } "Deleting $(Split-Path $path -Leaf)"
+    }
+    $s.Selected = [string[]]@((MPL-Flatten $s.Selected) | Where-Object { $_ -ne $item.Key })
+    $s.Hidden   = [string[]]@((MPL-Flatten $s.Hidden) | Where-Object { $_ -ne $item.Key })
+    MPL-SaveSettings $s
+    MPL-Log "Deleted from the library (for good): $($item.Name)  $path"
+    MPL-SaveLog
 }

@@ -682,7 +682,7 @@ for ($i = 0; $i -lt $FixedColumns.Count; $i++) {
 if ($Items.Count -eq 0) {
     $empty = New-Object System.Windows.Forms.Label
     $empty.Text = "Your script library is empty.`n`nClick  Install script...  (top right) to add a script you downloaded, or one you already installed with Moho's own Scripts > Install Script."
-    if ($AllItems.Count -gt 0) { $empty.Text = "All your scripts are hidden.`n`nClick  Hide/Show...  (top right) to show them again." }
+    if ($AllItems.Count -gt 0) { $empty.Text = "All your scripts are hidden.`n`nClick  Hide  (top right) to show them again." }
     $empty.Font = New-Object System.Drawing.Font('Segoe UI', 11)
     $empty.TextAlign = 'MiddleCenter'
     $empty.BackColor = [System.Drawing.SystemColors]::Control
@@ -852,7 +852,7 @@ $columnsButton  = New-Button 'Columns...'         92 226 16
 $settingsButton = New-Button 'Settings...'        92 322 16
 $groupFind.Controls.AddRange(@($columnsButton, $settingsButton))
 $sortButton     = New-Button 'Sort toolbar...'    98 8 15 32
-$hideButton     = New-Button 'Hide/Show...'       86 111 15 32
+$hideButton     = New-Button 'Hide'               86 111 15 32
 $installButton  = New-Button 'Install script...' 108 ($groupTools.Width - 116) 15 32
 Set-Tint $sortButton    @(214, 240, 214)   # green, like the ticked rows in Sort toolbar
 Set-Tint $hideButton    @(250, 214, 214)   # red, like the hidden rows in Hide/Show
@@ -870,7 +870,7 @@ $tips.SetToolTip($sortButton,     "Arrange scripts on Moho's toolbar`n•  Assig
 $tips.SetToolTip($installButton,  'Install a downloaded script from a .zip file')
 $hiddenNote = ''
 if ($Hidden.Count -gt 0) { $hiddenNote = "`n•  Hidden now: $(@($AllItems | Where-Object { $Hidden -contains $_.Key }).Count)" }
-$tips.SetToolTip($hideButton,     "Hide scripts you don't use from this window`n•  They stay in your library`n•  Hidden scripts aren't installed in Moho$hiddenNote")
+$tips.SetToolTip($hideButton,     "Hide scripts you don't use from this window, or delete them`n•  Hidden scripts stay in your library`n•  Hidden scripts aren't installed in Moho$hiddenNote")
 $tips.Active = ($S.ShowTooltips -ne $false)
 
 $script:LoadingConfigs = $false

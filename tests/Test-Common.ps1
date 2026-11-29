@@ -236,6 +236,26 @@ Check 'one hidden script saves as a list' (@((MPL-SaveHidden $hs @('ef_btn'))).C
 Check 'show all again' (@((MPL-LoadSettings).Hidden).Count -eq 0)
 Check 'still in the library' (@(MPL-ReadMaster $S | Where-Object { $_.Key -eq 'ef_btn' }).Count -eq 1)
 
+Write-Host "`n== Delete (Hide/Show > Delete...)"
+$ds = MPL-LoadSettings
+$dp = Join-Path $ds.MasterFolder 'zz_delete_me'
+Put (Join-Path $dp 'tool/zz_delete_me.lua') '-- to delete'
+Put (Join-Path $dp 'launcher.txt') 'Draw | Delete Me (ZZ)'
+$dItem = @(MPL-ReadMaster $ds | Where-Object { $_.Key -eq 'zz_delete_me' })[0]
+[void](MPL-Apply $ds @($dItem)); [void](Warnings)
+$dInstalled = Join-Path (MPL-ScriptsFolder $ds) 'tool/zz_delete_me.lua'
+Check 'installed before the delete' (Test-Path $dInstalled)
+$ds.Selected = [string[]]@((MPL-Flatten $ds.Selected) + 'zz_delete_me'); $ds.Hidden = [string[]]@('zz_delete_me'); MPL-SaveSettings $ds
+MPL-DeleteFromLibrary $ds $dItem
+$ds = MPL-LoadSettings
+Check 'gone from the library' (-not (Test-Path $dp))
+Check 'unticked and unhidden' ((@($ds.Selected) -notcontains 'zz_delete_me') -and (@($ds.Hidden) -notcontains 'zz_delete_me'))
+[void](MPL-Apply $ds @()); [void](Warnings)
+Check 'next launch takes its files out of Moho' (-not (Test-Path $dInstalled))
+$outside = [pscustomobject]@{ Key = 'x'; Name = 'x'; Path = (Join-Path $Root 'not-the-library'); Loose = $false }
+$refused = $false; try { MPL-DeleteFromLibrary $ds $outside } catch { $refused = $true }
+Check 'refuses anything outside the library' $refused
+
 Write-Host "`n== log"
 MPL-Log 'tést'; MPL-SaveLog
 Check 'log written as UTF-8' ((Get-Content $MPL.Log -Encoding UTF8 | Select-Object -Last 1) -like '*tést')
