@@ -139,6 +139,66 @@ function Remove-TempFolder {
     if ($TempFolder) { Remove-Item -LiteralPath $TempFolder -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+# Some downloads hold more than one version of a script (e.g. a Scripts-menu one and a Tools-panel
+# one). Nothing is picked behind your back: this asks which to install. Returns its folder, or $null.
+function Describe-Version([string]$root) {
+    $places = @{ tool = 'Tools panel'; button = 'Tools panel'; menu = 'Scripts menu'; layer = 'Layer script' }
+    $lines = @()
+    $helpers = 0
+    $base = $root.TrimEnd('\', '/')
+    foreach ($lua in (Get-ChildItem -LiteralPath $base -Recurse -File -Filter '*.lua')) {
+        $rel = $lua.FullName.Substring($base.Length).TrimStart('\', '/')
+        if (MPL-IsJunk $rel) { continue }
+        $top = ($rel -split '[\\/]')[0].ToLower()
+        if ($places.ContainsKey($top)) {
+            $where = $places[$top]
+            if ($top -eq 'menu') {
+                $sub = Split-Path (($rel -split '[\\/]', 2)[1]) -Parent
+                if ($sub) { $where += " > " + ($sub -replace '[\\/]', ' > ') }
+            }
+            $lines += "$where`: $($lua.Name)"
+        } else { $helpers++ }
+    }
+    if ($helpers) { $lines += "+ $helpers helper file" + $(if ($helpers -gt 1) { 's' } else { '' }) }
+    if ($lines.Count -eq 0) { $lines = @('(no scripts)') }
+    return ($lines -join "`n")
+}
+
+function Choose-Version($roots, [string]$top) {
+    $f = New-Form "$Title - which version?" 0
+    $f.AutoScroll = $true
+    $head = Lbl "This download holds $($roots.Count) versions of the script. Which one do you want?" 16
+    $f.Controls.Add($head)
+    $y = 48
+    $choices = @()
+    foreach ($root in $roots) {
+        $radio = New-Object System.Windows.Forms.RadioButton
+        $folder = Split-Path $root.TrimEnd('\', '/') -Leaf
+        if ($root.TrimEnd('\', '/') -eq $top.TrimEnd('\', '/')) { $folder = '(top of the zip)' }
+        $radio.Text = $folder
+        $radio.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+        $radio.AutoSize = $true
+        $radio.Location = New-Object System.Drawing.Point(20, $y)
+        $radio.Tag = $root
+        $what = Lbl (Describe-Version $root) ($y + 26)
+        $what.Left = 40
+        $f.Controls.AddRange(@($radio, $what))
+        $choices += $radio
+        $y += 34 + $what.PreferredHeight + 12
+    }
+    $choices[0].Checked = $true
+    $ok = New-DialogButton 'Next' 170 ($y + 4) 'OK'
+    $cancel = New-DialogButton 'Cancel' 320 ($y + 4) 'Cancel' 130
+    $f.Controls.AddRange(@($ok, $cancel))
+    $f.AcceptButton = $ok
+    $f.CancelButton = $cancel
+    $f.ClientSize = New-Object System.Drawing.Size(470, [Math]::Min($y + 52, 640))
+    $picked = $null
+    if ($f.ShowDialog() -eq 'OK') { $picked = [string](@($choices | Where-Object { $_.Checked })[0].Tag) }
+    $f.Dispose()
+    return $picked
+}
+
 # What's in it: a ready-made package ($PackageFiles), or bare .lua files ($LooseScripts)
 $PackageFiles = @()
 $LooseScripts = @()
@@ -146,14 +206,23 @@ try {
     if ($isZip) {
         $TempFolder = Join-Path $env:TEMP ('MPL_' + [guid]::NewGuid().ToString('N'))
         Expand-Archive -LiteralPath $download -DestinationPath $TempFolder -Force
-        $root = MPL-PackageRoot $TempFolder
+        $roots = @(MPL-PackageRoots $TempFolder)
+        $root = $null
+        if ($roots.Count -eq 1) { $root = $roots[0] }
+        elseif ($roots.Count -gt 1) {
+            $root = Choose-Version $roots $TempFolder
+            if (-not $root) { Remove-TempFolder; return }               # Cancel
+        }
         if ($root) {
             $base = $root.TrimEnd('\', '/')
-            foreach ($f in (Get-ChildItem -LiteralPath $base -Recurse -File | Where-Object { $_.Name -ne $MPL.Label })) {
-                $PackageFiles += @{ Src = $f.FullName; Rel = $f.FullName.Substring($base.Length).TrimStart('\', '/') }
+            foreach ($f in (Get-ChildItem -LiteralPath $base -Recurse -File -Force | Where-Object { $_.Name -ne $MPL.Label })) {
+                $rel = $f.FullName.Substring($base.Length).TrimStart('\', '/')
+                if (MPL-IsJunk $rel) { continue }
+                $PackageFiles += @{ Src = $f.FullName; Rel = $rel }
             }
         } else {
-            $LooseScripts = @(Get-ChildItem -LiteralPath $TempFolder -Recurse -File -Filter '*.lua')
+            $LooseScripts = @(Get-ChildItem -LiteralPath $TempFolder -Recurse -File -Filter '*.lua' |
+                              Where-Object { -not (MPL-IsJunk $_.FullName) })
         }
     } else {
         $LooseScripts = @(Get-Item -LiteralPath $download)

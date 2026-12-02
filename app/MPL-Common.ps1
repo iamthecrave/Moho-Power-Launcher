@@ -17,7 +17,7 @@
 # ---------- names and places ----------
 $MPL = @{}
 $MPL.Name      = 'Moho Power Launcher'
-$MPL.Version   = '1.3.0c'
+$MPL.Version   = '1.3.0d'
 $MPL.MutexName = 'Local\MohoPowerLauncher.Running'   # held while a launcher window is open
 
 $MPL.AppDir   = $PSScriptRoot
@@ -623,18 +623,44 @@ function MPL-WriteLabel([string]$packageFolder, [string]$column, [string]$name) 
     MPL-WriteText (Join-Path $packageFolder $MPL.Label) ("$column | $name`r`n")
 }
 
-# The folder inside a package that holds tool\, menu\, utility\ ... (the package may wrap it in extra folders)
-function MPL-PackageRoot([string]$dir) {
+# Leftovers a Mac or Windows adds to folders and zips (__MACOSX, .DS_Store, ._name, Thumbs.db):
+# never part of a script, so they're never copied
+function MPL-IsJunk([string]$path) {
+    $parts = @($path -split '[\\/]' | Where-Object { $_ })
+    if ($parts.Count -eq 0) { return $false }
+    if ($parts -contains '__MACOSX') { return $true }
+    $leaf = $parts[-1]
+    return ($leaf -eq '.DS_Store' -or $leaf.StartsWith('._') -or $leaf -eq 'Thumbs.db' -or $leaf -eq 'desktop.ini')
+}
+
+# Every folder inside $dir that holds tool\, menu\, utility\ ... (a package may wrap it in extra
+# folders). Shallowest first; a folder inside one already found isn't counted again. A download can
+# hold more than one: e.g. a menu version and a Tools-panel version of the same script.
+function MPL-PackageRoots([string]$dir) {
+    $roots = New-Object System.Collections.Generic.List[string]
     $candidates = @(Get-Item -LiteralPath $dir) +
                   @(Get-ChildItem -LiteralPath $dir -Directory -Recurse -ErrorAction SilentlyContinue |
+                    Where-Object { -not (MPL-IsJunk $_.FullName) } |
                     Sort-Object { $_.FullName.Length })                  # shallowest first
     foreach ($candidate in $candidates) {
+        $inside = $false
+        foreach ($root in $roots) {
+            if ($candidate.FullName.StartsWith($root.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar)) { $inside = $true; break }
+        }
+        if ($inside) { continue }
         $subNames = @(Get-ChildItem -LiteralPath $candidate.FullName -Directory -ErrorAction SilentlyContinue |
                       ForEach-Object { $_.Name })
         foreach ($sub in $subNames) {
-            if ($MPL.ScriptDirs -contains $sub) { return $candidate.FullName }
+            if ($MPL.ScriptDirs -contains $sub) { $roots.Add($candidate.FullName); break }
         }
     }
+    return $roots.ToArray()            # callers wrap it in @()
+}
+
+# The (first) package folder inside $dir, or $null
+function MPL-PackageRoot([string]$dir) {
+    $roots = @(MPL-PackageRoots $dir)
+    if ($roots.Count -gt 0) { return $roots[0] }
     return $null
 }
 
@@ -697,6 +723,7 @@ function MPL-PackageFiles($s, $item) {
     foreach ($file in (Get-ChildItem -LiteralPath $base -Recurse -File -Force)) {
         if ($file.Name -eq $MPL.Label) { continue }
         $rel = $file.FullName.Substring($base.Length).TrimStart('\', '/')
+        if (MPL-IsJunk $rel) { continue }
         # files loose at the top of a package (readme, licence, backups) don't belong in scripts
         if (-not $rel.Contains('\') -and -not $rel.Contains('/')) { continue }
         $out += @{ Src = $file.FullName; Rel = $rel }

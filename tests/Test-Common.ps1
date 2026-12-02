@@ -256,6 +256,33 @@ $outside = [pscustomobject]@{ Key = 'x'; Name = 'x'; Path = (Join-Path $Root 'no
 $refused = $false; try { MPL-DeleteFromLibrary $ds $outside } catch { $refused = $true }
 Check 'refuses anything outside the library' $refused
 
+Write-Host "`n== downloads with more than one version, and Mac leftovers (issue #13)"
+$dl = Join-Path $Root 'download'
+Put (Join-Path $dl 'hv_x_for-moho-install-script-command-menu/Menu/Draw/hv_x.lua') '-- menu'
+Put (Join-Path $dl 'hv_x_for-moho-install-script-command-menu/Menu/.DS_Store') 'junk'
+Put (Join-Path $dl 'hv_x_for-moho-install-script-command-button/Tool/hv_x.lua') '-- button'
+Put (Join-Path $dl 'hv_x_for-moho-install-script-command-button/Tool/hv_x.png') 'png'
+Put (Join-Path $dl '__MACOSX/hv_x_for-moho-install-script-command-button/Tool/._hv_x.lua') 'junk'
+$found = @(MPL-PackageRoots $dl)
+Check 'finds both versions' ($found.Count -eq 2)
+Check 'never counts __MACOSX as a version' (-not ($found | Where-Object { $_ -like '*__MACOSX*' }))
+Check 'PackageRoot still gives the shallowest' ((MPL-PackageRoot $dl) -eq $found[0])
+$one = Join-Path $Root 'download1'
+Put (Join-Path $one 'wrap/tool/ab_t.lua') 'x'
+Put (Join-Path $one 'wrap/utility/menu/odd.lua') 'x'        # a script folder inside a package isn't another version
+Check 'one package = one version' (@(MPL-PackageRoots $one).Count -eq 1)
+Check 'junk: .DS_Store'   (MPL-IsJunk 'Menu/.DS_Store')
+Check 'junk: ._ file'     (MPL-IsJunk 'Tool/._hv_x.lua')
+Check 'junk: __MACOSX'    (MPL-IsJunk '__MACOSX/a/b.lua')
+Check 'not junk: script'  (-not (MPL-IsJunk 'tool/hv_x.lua'))
+$jp = Join-Path $Lib 'jj_junky'
+Put (Join-Path $jp 'tool/jj_junky.lua') 'x'
+Put (Join-Path $jp 'tool/.DS_Store') 'junk'
+$jItem = [pscustomobject]@{ Key = 'jj_junky'; Name = 'jj'; Path = $jp; Loose = $false }
+$jFiles = @(MPL-PackageFiles $S $jItem)
+Check 'library package: Mac leftovers not copied to Moho' (($jFiles.Count -eq 1) -and ($jFiles[0].Rel -like '*jj_junky.lua'))
+Remove-Item $jp -Recurse -Force
+
 Write-Host "`n== log"
 MPL-Log 'tést'; MPL-SaveLog
 Check 'log written as UTF-8' ((Get-Content $MPL.Log -Encoding UTF8 | Select-Object -Last 1) -like '*tést')
