@@ -46,7 +46,7 @@ foreach ($line in $baseLines) {
 # ---------- the add-on tools ----------
 # in the scripts folder now, and in every library package (ticked or not)
 
-$tools = [ordered]@{}            # lower-case file name -> @{ File; Name; Package; Yours }
+$tools = [ordered]@{}            # lower-case file name -> @{ File; Name; Package; Text }
 
 # Installed = in Moho's scripts folder right now
 $installed = @{}
@@ -62,11 +62,13 @@ function Get-ShowName([string]$fileName, $label, [int]$toolsInPackage) {
     return ($fileName -replace '_', ' ')
 }
 
-# Package = the library package's key (what the launcher ticks); '' for your own installed script
-function Add-Tool([string]$fileName, [string]$showName, [string]$package) {
+# Package = the library package's key (what the launcher ticks); '' for your own installed script.
+# Text = what the search box looks in: names, file and folder names, launcher column, Moho's description.
+function Add-Tool([string]$fileName, [string]$showName, [string]$package, [string]$luaPath, [string]$extra = '') {
     $key = $fileName.ToLower()
     if ($mohoTools.ContainsKey($key) -or $tools.Contains($key)) { return }
-    $tools[$key] = @{ File = $fileName; Name = $showName; Package = $package }
+    $text = "$showName $fileName.lua $extra " + (MPL-ScriptDescription $luaPath)
+    $tools[$key] = @{ File = $fileName; Name = $showName; Package = $package; Text = $text.ToLower() }
 }
 
 # every package in the library (ticked or not), then anything installed that isn't in the library
@@ -76,12 +78,14 @@ if (MPL-Exists $S.MasterFolder) {
         $packageKey = MPL-Key $package.Name
         foreach ($toolDir in (Get-ChildItem -LiteralPath $package.FullName -Recurse -Directory -Filter 'tool')) {
             $luaFiles = @(Get-ChildItem -LiteralPath $toolDir.FullName -Filter '*.lua' -File)
-            foreach ($lua in $luaFiles) { Add-Tool $lua.BaseName (Get-ShowName $lua.BaseName $label $luaFiles.Count) $packageKey }
+            $extra = "$($package.Name)"
+            if ($label) { $extra += " $($label.Name) $($label.Group)" }
+            foreach ($lua in $luaFiles) { Add-Tool $lua.BaseName (Get-ShowName $lua.BaseName $label $luaFiles.Count) $packageKey $lua.FullName $extra }
         }
     }
 }
 # installed but not in your library: your own script
-foreach ($file in $installed.Values) { Add-Tool $file.BaseName ($file.BaseName -replace '_', ' ') '' }
+foreach ($file in $installed.Values) { Add-Tool $file.BaseName ($file.BaseName -replace '_', ' ') '' $file.FullName }
 $ticked = @{}
 foreach ($k in $S.Selected) { $ticked[$k] = $true }
 if ($tools.Count -eq 0) {
@@ -116,6 +120,7 @@ $form = New-Object System.Windows.Forms.Form
 $form.Text = $Title
 $form.StartPosition = 'CenterScreen'
 $form.ClientSize = New-Object System.Drawing.Size(660, 560)
+$form.KeyPreview = $true                      # Ctrl+F goes to the search box
 if ($Icon) { $form.Icon = $Icon }
 
 $info = New-Object System.Windows.Forms.Label
@@ -126,8 +131,8 @@ $info.Size = New-Object System.Drawing.Size(636, 48)
 $form.Controls.Add($info)
 
 $grid = New-Object System.Windows.Forms.DataGridView
-$grid.Location = New-Object System.Drawing.Point(12, 60)
-$grid.Size = New-Object System.Drawing.Size(530, 448)
+$grid.Location = New-Object System.Drawing.Point(12, 92)
+$grid.Size = New-Object System.Drawing.Size(530, 416)
 $grid.Anchor = 'Top,Bottom,Left,Right'
 $grid.AllowUserToAddRows = $false
 $grid.AllowUserToDeleteRows = $false
@@ -136,7 +141,7 @@ $grid.SelectionMode = 'FullRowSelect'
 $grid.MultiSelect = $false
 $grid.AutoSizeColumnsMode = 'Fill'
 
-# Columns: 0 on/off tick, 1 name, 2 group; hidden: 3 file name (what gets saved), 4 package key
+# Columns: 0 on/off tick, 1 name, 2 group; hidden: 3 file name (what gets saved), 4 package key, 5 search text
 $tickColumn = New-Object System.Windows.Forms.DataGridViewCheckBoxColumn
 $tickColumn.HeaderText = 'On'
 $tickColumn.AutoSizeMode = 'None'
@@ -155,11 +160,14 @@ $fileColumn = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
 $fileColumn.Visible = $false
 $packageColumn = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
 $packageColumn.Visible = $false
+$textColumn = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
+$textColumn.Visible = $false
 [void]$grid.Columns.Add($tickColumn)
 [void]$grid.Columns.Add($toolColumn)
 [void]$grid.Columns.Add($groupColumn)
 [void]$grid.Columns.Add($fileColumn)
 [void]$grid.Columns.Add($packageColumn)
+[void]$grid.Columns.Add($textColumn)
 $form.Controls.Add($grid)
 
 # A pick in the Group drop-down counts straight away (not only when you leave the cell)
@@ -185,6 +193,7 @@ foreach ($key in $tools.Keys) {
         Name     = $tools[$key].Name
         File     = $tools[$key].File
         Package  = $tools[$key].Package
+        Text     = $tools[$key].Text
         Group    = $group
         GroupNo  = [array]::IndexOf($script:Groups, $group)
         Position = $position
@@ -199,9 +208,9 @@ function Paint-Row($row) {
 }
 
 # One grid row. Hovering a name shows the script's file name. Your own scripts get a grey, fixed tick.
-function Add-GridRow([int]$at, [bool]$on, [string]$name, [string]$group, [string]$file, [string]$package) {
-    if ($at -lt 0) { $at = $grid.Rows.Add($on, $name, $group, $file, $package) }
-    else { $grid.Rows.Insert($at, $on, $name, $group, $file, $package) }
+function Add-GridRow([int]$at, [bool]$on, [string]$name, [string]$group, [string]$file, [string]$package, [string]$text) {
+    if ($at -lt 0) { $at = $grid.Rows.Add($on, $name, $group, $file, $package, $text) }
+    else { $grid.Rows.Insert($at, $on, $name, $group, $file, $package, $text) }
     $row = $grid.Rows[$at]
     $row.Cells[1].ToolTipText = "$file.lua"
     if (-not $package) {
@@ -214,7 +223,7 @@ function Add-GridRow([int]$at, [bool]$on, [string]$name, [string]$group, [string
     return $at
 }
 foreach ($row in ($rows | Sort-Object GroupNo, Position, Name)) {
-    [void](Add-GridRow -1 $row.On $row.Name $row.Group $row.File $row.Package)
+    [void](Add-GridRow -1 $row.On $row.Name $row.Group $row.File $row.Package $row.Text)
 }
 
 # Clicking the Group header puts the list back in toolbar-group order (a drop-down column can't
@@ -227,14 +236,15 @@ function Sort-ByGroup {
         $g = [string]$r.Cells[2].Value
         $no = [array]::IndexOf($script:Groups, $g); if ($no -lt 0) { $no = $script:Groups.Count }
         $now += [pscustomobject]@{ GroupNo = $no; At = $i; On = [bool]$r.Cells[0].Value; Name = [string]$r.Cells[1].Value
-                                   Group = $g; File = [string]$r.Cells[3].Value; Package = [string]$r.Cells[4].Value; Visible = $r.Visible }
+                                   Group = $g; File = [string]$r.Cells[3].Value; Package = [string]$r.Cells[4].Value
+                                   Text = [string]$r.Cells[5].Value; Visible = $r.Visible }
         $i++
     }
     $script:Syncing = $true
     $grid.Rows.Clear()
     $sorted = @($now | Sort-Object GroupNo, At)
-    foreach ($r in $sorted) { [void](Add-GridRow -1 $r.On $r.Name $r.Group $r.File $r.Package) }
-    # hidden rows ("Show ticked only") stay hidden; a row can't be hidden while it's the current one
+    foreach ($r in $sorted) { [void](Add-GridRow -1 $r.On $r.Name $r.Group $r.File $r.Package $r.Text) }
+    # hidden rows ("Show ticked only" or a search) stay hidden; a row can't be hidden while it's the current one
     $grid.ClearSelection()
     $grid.CurrentCell = $null
     for ($k = 0; $k -lt $sorted.Count; $k++) { if (-not $sorted[$k].Visible) { $grid.Rows[$k].Visible = $false } }
@@ -263,6 +273,76 @@ $grid.Add_CellValueChanged({
 })
 
 
+# ---------- search: show only the tools that match (hiding never unticks or moves anything) ----------
+# Same rules as the launcher's search box. The Group it looks in is the one picked now.
+
+$searchLabel = New-Object System.Windows.Forms.Label
+$searchLabel.Text = 'Search:'
+$searchLabel.AutoSize = $true
+$searchLabel.Location = New-Object System.Drawing.Point(12, 65)
+$searchBox = New-Object System.Windows.Forms.TextBox
+$searchBox.Location = New-Object System.Drawing.Point(66, 61)
+$searchBox.Size = New-Object System.Drawing.Size(200, 28)
+$clearSearch = New-Object System.Windows.Forms.Button
+$clearSearch.Text = [string][char]0x00D7
+$clearSearch.Location = New-Object System.Drawing.Point(268, 60)
+$clearSearch.Size = New-Object System.Drawing.Size(26, 25)
+$clearSearch.Enabled = $false
+$searchCount = New-Object System.Windows.Forms.Label
+$searchCount.AutoSize = $true
+$searchCount.Location = New-Object System.Drawing.Point(302, 65)
+$searchCount.ForeColor = [System.Drawing.SystemColors]::GrayText
+$form.Controls.AddRange(@($searchLabel, $searchBox, $clearSearch, $searchCount))
+$searchTips = New-Object System.Windows.Forms.ToolTip
+$searchTips.SetToolTip($searchBox, "Show only the tools that match`n•  Looks in names, file names, groups, launcher columns and Moho's descriptions`n•  Hidden tools keep their ticks and groups")
+$searchTips.SetToolTip($clearSearch, 'Clear the search')
+
+# Show the rows that match the search and the "Show ticked only" box
+function Show-Filtered {
+    $grid.EndEdit()
+    $search = MPL-ParseSearch $searchBox.Text
+    $searching = ($search.Want.Count + $search.Not.Count) -gt 0
+    $grid.ClearSelection()
+    $grid.CurrentCell = $null                     # a row can't be hidden while it's the current one
+    $shown = 0
+    foreach ($row in $grid.Rows) {
+        $text = ([string]$row.Cells[5].Value) + ' ' + ([string]$row.Cells[2].Value).ToLower()
+        $visible = ((-not $installedOnly.Checked) -or [bool]$row.Cells[0].Value) -and
+                   ((-not $searching) -or (MPL-SearchMatch $text $search))
+        $row.Visible = $visible
+        if ($visible) { $shown++ }
+    }
+    if ($searching) {
+        $searchCount.Text = "$shown of $($grid.Rows.Count) shown"
+        if ($shown -eq 0) { $searchCount.Text = 'No tools match' }
+    } else { $searchCount.Text = '' }
+    $clearSearch.Enabled = ($searchBox.Text -ne '')
+}
+
+$searchTimer = New-Object System.Windows.Forms.Timer
+$searchTimer.Interval = 150                       # wait for a pause in typing
+$searchTimer.Add_Tick({ $searchTimer.Stop(); Show-Filtered })
+$searchBox.Add_TextChanged({ $searchTimer.Stop(); $searchTimer.Start() })
+# Enter and Esc stay in the box: Esc clears the search instead of closing the window
+$searchBox.Add_PreviewKeyDown({
+    param($sender, $e)
+    if ($e.KeyCode -eq 'Return' -or ($e.KeyCode -eq 'Escape' -and $searchBox.Text -ne '')) { $e.IsInputKey = $true }
+})
+$searchBox.Add_KeyDown({
+    param($sender, $e)
+    if ($e.KeyCode -eq 'Escape' -and $searchBox.Text -ne '') {
+        $searchBox.Text = ''; $searchTimer.Stop(); Show-Filtered; $e.SuppressKeyPress = $true
+    } elseif ($e.KeyCode -eq 'Return') {
+        $searchTimer.Stop(); Show-Filtered; $e.SuppressKeyPress = $true
+    }
+})
+$clearSearch.Add_Click({ $searchBox.Text = ''; $searchTimer.Stop(); Show-Filtered; [void]$searchBox.Focus() })
+$form.Add_KeyDown({
+    param($sender, $e)
+    if ($e.Control -and $e.KeyCode -eq 'F') { [void]$searchBox.Focus(); $searchBox.SelectAll(); $e.SuppressKeyPress = $true }
+})
+
+
 # ---------- buttons on the right ----------
 
 function New-SideButton([string]$text, [int]$top) {
@@ -283,9 +363,9 @@ function Move-Row([int]$step) {
     while ($to -ge 0 -and $to -lt $grid.Rows.Count -and -not $grid.Rows[$to].Visible) { $to += $step }
     if ($to -lt 0 -or $to -ge $grid.Rows.Count) { return }
     $cells = $grid.Rows[$from].Cells
-    $values = @([bool]$cells[0].Value, $cells[1].Value, $cells[2].Value, $cells[3].Value, $cells[4].Value)
+    $values = @([bool]$cells[0].Value, $cells[1].Value, $cells[2].Value, $cells[3].Value, $cells[4].Value, $cells[5].Value)
     $grid.Rows.RemoveAt($from)
-    [void](Add-GridRow $to $values[0] $values[1] $values[2] $values[3] $values[4])
+    [void](Add-GridRow $to $values[0] $values[1] $values[2] $values[3] $values[4] $values[5])
     $grid.ClearSelection()
     $grid.Rows[$to].Selected = $true
     $grid.CurrentCell = $grid.Rows[$to].Cells[1]
@@ -468,13 +548,7 @@ $installedOnly.Text = 'Show ticked only'
 $installedOnly.AutoSize = $true
 $installedOnly.Location = New-Object System.Drawing.Point(140, 524)
 $installedOnly.Anchor = 'Bottom,Left'
-$installedOnly.Add_CheckedChanged({
-    $grid.ClearSelection()
-    $grid.CurrentCell = $null
-    foreach ($row in $grid.Rows) {
-        $row.Visible = (-not $installedOnly.Checked) -or [bool]$row.Cells[0].Value
-    }
-})
+$installedOnly.Add_CheckedChanged({ Show-Filtered })
 
 $launchButton = New-Object System.Windows.Forms.Button
 $launchButton.Text = 'Save and Launch Moho'

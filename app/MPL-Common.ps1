@@ -17,7 +17,7 @@
 # ---------- names and places ----------
 $MPL = @{}
 $MPL.Name      = 'Moho Power Launcher'
-$MPL.Version   = '1.3.0b'
+$MPL.Version   = '1.3.0c'
 $MPL.MutexName = 'Local\MohoPowerLauncher.Running'   # held while a launcher window is open
 
 $MPL.AppDir   = $PSScriptRoot
@@ -1441,7 +1441,7 @@ function MPL-LauncherRunning {
 
 
 # ==========================================================================
-#  Search  (Doug's build only, for now: issue #9)
+#  Search  (issue #9: the launcher and Sort toolbar)
 # ==========================================================================
 #  Each script gets one line of lower-case text to search: its launcher name, column, folder
 #  name, file names, toolbar group, and the name and description Moho shows for it (read from
