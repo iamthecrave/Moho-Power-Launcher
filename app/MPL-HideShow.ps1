@@ -3,7 +3,7 @@
 #  Lists every script in your library. Hide the ones you don't use: they stay
 #  in the library but the launcher doesn't show them, so it doesn't install
 #  them either. Show brings a script back (unticked). Delete... removes a
-#  script from the library for good, after you type Yarp.
+#  script from the library for good, after Burn It! in the warning box.
 #
 #  Copyright (C) 2026 Cheesoid: Doug Craven and Claude (an AI model by Anthropic)
 #  PolyForm Noncommercial License 1.0.0 - see LICENSE
@@ -94,7 +94,7 @@ $tips = New-Object System.Windows.Forms.ToolTip
 $tips.SetToolTip($hideButton, "Hide the selected scripts`n•  They stay in your library`n•  A ticked one is taken out of Moho at the next Launch Moho")
 $tips.SetToolTip($showButton, "Show the selected scripts in the launcher again (unticked)")
 $tips.SetToolTip($hiddenOnly, 'List only the hidden scripts')
-$tips.SetToolTip($deleteButton, "Delete the selected script from your library for good`n•  Asks first: you type Yarp`n•  Its files come out of Moho at the next Launch Moho")
+$tips.SetToolTip($deleteButton, "Delete the selected script from your library for good`n•  Asks first`n•  Its files come out of Moho at the next Launch Moho")
 $tips.Active = ($S.ShowTooltips -ne $false)
 
 
@@ -144,52 +144,6 @@ function Set-Selected([bool]$hide) {
 
 # ---------- Delete...: gone from the library for good ----------
 
-function Confirm-Delete($item) {
-    $ask = New-Object System.Windows.Forms.Form
-    $ask.Text = 'Permanent delete'
-    $ask.StartPosition = 'CenterParent'
-    $ask.FormBorderStyle = 'FixedDialog'
-    $ask.MaximizeBox = $false
-    $ask.MinimizeBox = $false
-    $ask.TopMost = $true
-    $ask.Font = $form.Font
-    $ask.ClientSize = New-Object System.Drawing.Size(500, 250)
-    if ($Icon) { $ask.Icon = $Icon }
-
-    $what = 'folder'
-    if ($item.Loose) { $what = 'file' }
-    $text = New-Object System.Windows.Forms.Label
-    $text.Text = "Permanently delete '$($item.Name)'?`n`n" +
-                 "This deletes the $what`n   $(Split-Path $item.Path -Leaf)`n" +
-                 "from your library:`n   $(Split-Path $item.Path -Parent)`n`n" +
-                 "It can't be undone. Its files come out of Moho at the next Launch Moho.`n`n" +
-                 "Are you sure? Type  Yarp  to delete."
-    $text.Location = New-Object System.Drawing.Point(16, 12)
-    $text.Size = New-Object System.Drawing.Size(468, 172)
-    $text.AutoEllipsis = $true
-    $typed = New-Object System.Windows.Forms.TextBox
-    $typed.Location = New-Object System.Drawing.Point(16, 200)
-    $typed.Size = New-Object System.Drawing.Size(140, 28)
-    $yes = New-Object System.Windows.Forms.Button
-    $yes.Text = 'Delete'
-    $yes.Size = New-Object System.Drawing.Size(110, 32)
-    $yes.Location = New-Object System.Drawing.Point(258, 198)
-    $yes.ForeColor = [System.Drawing.Color]::DarkRed
-    $yes.Enabled = $false
-    $yes.DialogResult = 'OK'
-    $no = New-Object System.Windows.Forms.Button
-    $no.Text = 'Cancel'
-    $no.Size = New-Object System.Drawing.Size(110, 32)
-    $no.Location = New-Object System.Drawing.Point(374, 198)
-    $no.DialogResult = 'Cancel'
-    $typed.Add_TextChanged({ $yes.Enabled = ($typed.Text.Trim() -ieq 'Yarp') })
-    $ask.Controls.AddRange(@($text, $typed, $yes, $no))
-    $ask.CancelButton = $no                           # no AcceptButton: Enter alone never deletes
-    $answer = $ask.ShowDialog($form)
-    $ok = ($answer -eq 'OK' -and $typed.Text.Trim() -ieq 'Yarp')
-    $ask.Dispose()
-    return $ok
-}
 
 $deleteButton.Add_Click({
     if ($list.SelectedItems.Count -ne 1) {
@@ -197,7 +151,7 @@ $deleteButton.Add_Click({
         return
     }
     $item = $list.SelectedItems[0].Tag
-    if (-not (Confirm-Delete $item)) { return }
+    if (-not (MPL-ConfirmDelete $item $form)) { return }
     try {
         MPL-DeleteFromLibrary $S $item
     } catch {

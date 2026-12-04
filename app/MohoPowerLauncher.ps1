@@ -586,6 +586,13 @@ function Enable-Moving($list) {
         })
         [void]$moveTo.DropDownItems.Add($newColumn)
         [void]$sender.Items.Add($moveTo)
+
+        [void]$sender.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+        $delete = New-Object System.Windows.Forms.ToolStripMenuItem ("Delete '" + $item.Name + "'...")
+        $delete.ForeColor = [System.Drawing.Color]::DarkRed
+        $delete.Tag = $item
+        $delete.Add_Click({ param($clicked, $ev) Request-Delete $clicked.Tag })
+        [void]$sender.Items.Add($delete)
     })
 }
 
@@ -941,7 +948,75 @@ $libraryLabel.Text = "Library: $($S.MasterFolder)"
 $libraryLabel.AutoEllipsis = $true
 $libraryLabel.ForeColor = [System.Drawing.SystemColors]::GrayText
 $libraryLabel.Location = New-Object System.Drawing.Point(14, ($y + 8))
-$libraryLabel.Size = New-Object System.Drawing.Size(($W - 700), 22)
+$libraryLabel.Size = New-Object System.Drawing.Size(($W - 846), 22)
+
+# Trash can: drag a script onto it to delete it from the library (asks first: Burn It! / Cancel)
+$trash = New-Object System.Windows.Forms.Label
+$trash.Text = '      Drop here to delete'
+$trash.TextAlign = 'MiddleLeft'
+$trash.BorderStyle = 'FixedSingle'
+$trash.AllowDrop = $true
+$trash.Location = New-Object System.Drawing.Point(($W - 826), $y)
+$trash.Size = New-Object System.Drawing.Size(150, 32)
+$trash.ForeColor = [System.Drawing.SystemColors]::GrayText
+$TrashIdle = [System.Drawing.SystemColors]::Control
+$TrashHot  = [System.Drawing.Color]::FromArgb(250, 190, 190)
+$trash.BackColor = $TrashIdle
+try {                                                     # a drawn bin, so no picture file is needed
+    $bin = New-Object System.Drawing.Bitmap 20, 22
+    $g = [System.Drawing.Graphics]::FromImage($bin)
+    $g.SmoothingMode = 'AntiAlias'
+    $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(150, 30, 30)), 1.6
+    $g.DrawRectangle($pen, 8, 1, 4, 3)                    # handle
+    $g.DrawLine($pen, 2, 5, 18, 5)                        # lid
+    $g.DrawPolygon($pen, [System.Drawing.Point[]]@((New-Object System.Drawing.Point 4, 7), (New-Object System.Drawing.Point 16, 7), (New-Object System.Drawing.Point 15, 20), (New-Object System.Drawing.Point 5, 20)))
+    foreach ($rx in 8, 10, 12) { $g.DrawLine($pen, $rx, 10, $rx, 17) }
+    $g.Dispose(); $pen.Dispose()
+    $trash.Image = $bin
+    $trash.ImageAlign = 'MiddleLeft'
+} catch { $trash.Text = 'Drop here to delete' }
+
+$tips.SetToolTip($trash, "Delete a script for good`n•  Drag it here from its column`n•  Asks first")
+
+$PendingDelete = @{ Item = $null }
+$deleteTimer = New-Object System.Windows.Forms.Timer     # ask after the drag has finished, not during it
+$deleteTimer.Interval = 60
+$deleteTimer.Add_Tick({
+    $deleteTimer.Stop()
+    $item = $PendingDelete.Item
+    $PendingDelete.Item = $null
+    if ($item) { Request-Delete $item }
+})
+$trash.Add_DragOver({
+    param($sender, $e)
+    if ($Drag.Item) { $e.Effect = 'Move'; $trash.BackColor = $TrashHot } else { $e.Effect = 'None' }
+})
+$trash.Add_DragLeave({ $trash.BackColor = $TrashIdle })
+$trash.Add_DragDrop({
+    param($sender, $e)
+    $trash.BackColor = $TrashIdle
+    $PendingDelete.Item = $Drag.Item
+    $Drag.Item = $null
+    $deleteTimer.Start()
+})
+$trash.Add_Click({
+    [void](MPL-Box "To delete a script, drag it from its column onto the trash can.`n`nOr right-click it and choose Delete." 'Information')
+})
+
+# Delete a script from the library for good, after Burn It!
+function Request-Delete($item) {
+    if (-not $item) { return }
+    if (-not (MPL-ConfirmDelete $item $form)) { return }
+    try {
+        MPL-DeleteFromLibrary $S $item
+    } catch {
+        [void](MPL-Box ("Couldn't delete it: " + $_.Exception.Message + "`n`nIf Dropbox is syncing, wait a moment and try again.") 'Error')
+        return
+    }
+    $TickState.Remove($item.Key)
+    [void](MPL-Box "Deleted '$($item.Name)' from your library.`n`nIts files come out of Moho at the next Launch Moho." 'Information')
+    Close-For 'refresh'                                   # redraw the columns without it
+}
 
 $tickedOnly = New-Object System.Windows.Forms.CheckBox
 $tickedOnly.Text = 'Show ticked only'
@@ -967,7 +1042,7 @@ function Set-AllTicks([bool]$ticked) {
 $everything.Add_Click({ Set-AllTicks $true })
 $nothing.Add_Click({ Set-AllTicks $false })
 
-$form.Controls.AddRange(@($libraryLabel, $tickedOnly, $everything, $nothing, $launch, $cancel))
+$form.Controls.AddRange(@($libraryLabel, $trash, $tickedOnly, $everything, $nothing, $launch, $cancel))
 $form.AcceptButton = $launch
 $form.CancelButton = $cancel
 Refresh-ConfigList $script:LastConfig

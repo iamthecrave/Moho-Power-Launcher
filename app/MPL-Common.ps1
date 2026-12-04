@@ -17,7 +17,7 @@
 # ---------- names and places ----------
 $MPL = @{}
 $MPL.Name      = 'Moho Power Launcher'
-$MPL.Version   = '1.3.0d'
+$MPL.Version   = '1.3.0e'
 $MPL.MutexName = 'Local\MohoPowerLauncher.Running'   # held while a launcher window is open
 
 $MPL.AppDir   = $PSScriptRoot
@@ -1582,7 +1582,50 @@ function MPL-SaveHidden($s, $hiddenKeys) {
     return $wasTicked                                     # callers wrap it in @()
 }
 
-# Delete one script from the library for good (Hide/Show > Delete..., after you type Yarp).
+# The warning before a script is deleted for good (launcher trash can, Hide window): Burn It! / Cancel.
+function MPL-ConfirmDelete($item, $owner) {
+    $ask = New-Object System.Windows.Forms.Form
+    $ask.Text = 'Delete script'
+    $ask.StartPosition = 'CenterParent'
+    $ask.FormBorderStyle = 'FixedDialog'
+    $ask.MaximizeBox = $false
+    $ask.MinimizeBox = $false
+    $ask.TopMost = $true
+    $ask.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
+    $ask.ClientSize = New-Object System.Drawing.Size(500, 220)
+    if ($owner -and $owner.Icon) { $ask.Icon = $owner.Icon }
+
+    $what = 'folder'
+    if ($item.Loose) { $what = 'file' }
+    $text = New-Object System.Windows.Forms.Label
+    $text.Text = "Delete '$($item.Name)' for good?`n`n" +
+                 "This deletes the $what`n   $(Split-Path $item.Path -Leaf)`n" +
+                 "from your library:`n   $(Split-Path $item.Path -Parent)`n`n" +
+                 "It can't be undone. Its files come out of Moho at the next Launch Moho."
+    $text.Location = New-Object System.Drawing.Point(16, 12)
+    $text.Size = New-Object System.Drawing.Size(468, 150)
+    $text.AutoEllipsis = $true
+    $yes = New-Object System.Windows.Forms.Button
+    $yes.Text = 'Burn It!'
+    $yes.Size = New-Object System.Drawing.Size(110, 32)
+    $yes.Location = New-Object System.Drawing.Point(258, 172)
+    $yes.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+    $yes.ForeColor = [System.Drawing.Color]::DarkRed
+    $yes.DialogResult = 'OK'
+    $no = New-Object System.Windows.Forms.Button
+    $no.Text = 'Cancel'
+    $no.Size = New-Object System.Drawing.Size(110, 32)
+    $no.Location = New-Object System.Drawing.Point(374, 172)
+    $no.DialogResult = 'Cancel'
+    $ask.Controls.AddRange(@($text, $yes, $no))
+    $ask.CancelButton = $no                           # Esc cancels; no AcceptButton, so Enter alone never deletes
+    $ask.Add_Shown({ [void]$no.Focus() })             # Cancel has the focus
+    if ($owner) { $answer = $ask.ShowDialog($owner) } else { $answer = $ask.ShowDialog() }
+    $ask.Dispose()
+    return ($answer -eq 'OK')
+}
+
+# Delete one script from the library for good (trash can, right-click Delete, or Hide > Delete...; after Burn It!).
 # It's unticked and unhidden; the next Launch Moho takes the files the launcher put in Moho out
 # (as for any unticked script). A file you edited in Moho stays there, yours.
 function MPL-DeleteFromLibrary($s, $item) {
