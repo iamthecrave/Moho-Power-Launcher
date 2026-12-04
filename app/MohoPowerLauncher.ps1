@@ -763,7 +763,7 @@ function Show-Search {
         }
         $libraryLabel.Text = $line
     } else {
-        $libraryLabel.Text = "Library: $($S.MasterFolder)"
+        $libraryLabel.Text = ''                       # no library path (Doug, 4 Dec): the line is only for search counts
         $libraryLabel.ForeColor = [System.Drawing.SystemColors]::GrayText
     }
     $clearSearch.Enabled = ($searchBox.Text -ne '')
@@ -944,20 +944,19 @@ $deleteConfig.Add_Click({
 
 $y = $BoxHeight + 25 + $TopBarHeight
 $libraryLabel = New-Object System.Windows.Forms.Label
-$libraryLabel.Text = "Library: $($S.MasterFolder)"
+$libraryLabel.Text = ''
 $libraryLabel.AutoEllipsis = $true
 $libraryLabel.ForeColor = [System.Drawing.SystemColors]::GrayText
-$libraryLabel.Location = New-Object System.Drawing.Point(14, ($y + 8))
-$libraryLabel.Size = New-Object System.Drawing.Size(($W - 846), 22)
+$libraryLabel.Location = New-Object System.Drawing.Point(58, ($y + 8))
+$libraryLabel.Size = New-Object System.Drawing.Size(($W - 738), 22)     # empty unless a search is on (then its count)
 
 # Trash can: drag a script onto it to delete it from the library (asks first: Burn It! / Cancel)
 $trash = New-Object System.Windows.Forms.Label
-$trash.Text = '      Drop here to delete'
-$trash.TextAlign = 'MiddleLeft'
+$trash.Text = ''
 $trash.BorderStyle = 'FixedSingle'
 $trash.AllowDrop = $true
-$trash.Location = New-Object System.Drawing.Point(($W - 826), $y)
-$trash.Size = New-Object System.Drawing.Size(150, 32)
+$trash.Location = New-Object System.Drawing.Point(14, $y)               # far left of the bottom row
+$trash.Size = New-Object System.Drawing.Size(36, 32)
 $trash.ForeColor = [System.Drawing.SystemColors]::GrayText
 $TrashIdle = [System.Drawing.SystemColors]::Control
 $TrashHot  = [System.Drawing.Color]::FromArgb(250, 190, 190)
@@ -973,8 +972,8 @@ try {                                                     # a drawn bin, so no p
     foreach ($rx in 8, 10, 12) { $g.DrawLine($pen, $rx, 10, $rx, 17) }
     $g.Dispose(); $pen.Dispose()
     $trash.Image = $bin
-    $trash.ImageAlign = 'MiddleLeft'
-} catch { $trash.Text = 'Drop here to delete' }
+    $trash.ImageAlign = 'MiddleCenter'
+} catch { $trash.Text = 'Bin' }
 
 $tips.SetToolTip($trash, "Delete a script for good`n•  Drag it here from its column`n•  Asks first")
 
