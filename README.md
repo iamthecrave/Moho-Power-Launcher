@@ -13,6 +13,15 @@ Choose the Moho scripts you want to load at Moho run time. Feature rich and FREE
 ## Main Features 
 <img width="1330" height="799" alt="launcher 1 2 0 windows" src="https://github.com/user-attachments/assets/2b65286e-805f-49a7-9dd0-415230063fee" />
 
+## What's New in 1.3.0 (this section written by AI)
+
+- **Hide/Show:** keep scripts you don't use out of sight without deleting them.
+- **Delete:** drag a script onto the trash can, or right-click > Delete. It asks first.
+- **Search in Sort toolbar:** find a tool by name, group or description.
+- **Tooltips** on every button in the main window and Sort toolbar.
+- **Fixed:** scripts you hadn't ticked could still load if something else had put them in Moho. The launcher now tells you and lets you choose what to do.
+- **Fixed:** a download holding two versions of a script installed one without saying so. Now it asks which one you want.
+
 ## Complete List of Features (this section written by AI)
 
 - **Only what you need:** tick the scripts you want, click Launch Moho, and Moho starts with exactly those.
