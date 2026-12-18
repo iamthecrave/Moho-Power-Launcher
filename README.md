@@ -2,7 +2,7 @@
 
 > ⚠️ **AI-written code.** This program was created by CHEESOID, a working partnership between a human animator, Doug Craven, and Claude, an AI model made by Anthropic. Ideas were conceived and evaluated by Doug. **Every line of the launcher's code was written by Claude (AI)**, then directed and tested by hand by Doug Craven. Please read [AI-NOTICE.md](AI-NOTICE.md), and back up your Moho scripts folder before you first use it.
 
-**Download:** [Moho-Power-Launcher-1.2.0.zip](https://github.com/iamthecrave/Moho-Power-Launcher/releases/download/v1.2.0/Moho-Power-Launcher-1.2.0.zip) · [how to install](#installing)
+**Download:** [Moho-Power-Launcher-1.3.0.zip](https://github.com/iamthecrave/Moho-Power-Launcher/releases/download/v1.3.0/Moho-Power-Launcher-1.3.0.zip) · [how to install](#installing)
 
 
 ## What It Does
