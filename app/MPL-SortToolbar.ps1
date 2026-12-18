@@ -123,11 +123,18 @@ $form.ClientSize = New-Object System.Drawing.Size(660, 560)
 $form.KeyPreview = $true                      # Ctrl+F goes to the search box
 if ($Icon) { $form.Icon = $Icon }
 
+$purpose = New-Object System.Windows.Forms.Label            # what the window is for; $info says how to use it
+$purpose.Text = "Choose where your add-on tools appear on Moho's Tools panel."
+$purpose.Font = New-Object System.Drawing.Font($form.Font, [System.Drawing.FontStyle]::Bold)
+$purpose.Location = New-Object System.Drawing.Point(12, 7)
+$purpose.Size = New-Object System.Drawing.Size(636, 18)
+$form.Controls.Add($purpose)
+
 $info = New-Object System.Windows.Forms.Label
 $info.Text = "Pick a Tools-panel group for each add-on tool. Up / Down sets its place in the group. (Other) = Moho's Other group.`n" +
              "Tick = switched on, the same as ticking it in the launcher. A grey tick is your own script: always on."
-$info.Location = New-Object System.Drawing.Point(12, 8)
-$info.Size = New-Object System.Drawing.Size(636, 48)
+$info.Location = New-Object System.Drawing.Point(12, 27)
+$info.Size = New-Object System.Drawing.Size(636, 31)
 $form.Controls.Add($info)
 
 $grid = New-Object System.Windows.Forms.DataGridView
