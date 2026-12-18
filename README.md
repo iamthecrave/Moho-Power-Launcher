@@ -41,9 +41,9 @@ Choose the Moho scripts you want to load at Moho run time. Feature rich and FREE
 - **Columns.** Draw, Rig, Animate, All Purpose and Unsorted are always there. Add up to five of your own with **Columns...**; they sit in a second row. Removing one sends its scripts to Unsorted.
 - **Hiding a script.** Click **Hide/Show...**, select the script and click **Hide**. It stays in your library, but the launcher doesn't show it or install it. **Show** brings it back, unticked.
 - **Deleting a script.** Drag it onto the trash can at the bottom left, or right-click it and choose **Delete**, then click **Burn It!** This deletes it from your library for good and can't be undone. Its files come out of Moho at the next Launch Moho.
-- **Not ticked, but still in Moho?** If a script you haven't ticked is in Moho's scripts folder and the launcher didn't put it there, Launch Moho asks what to do: **Move out** (into a Scripts To Delete folder; nothing is deleted), **Adopt** (ticks it, and the launcher looks after it from then on) or **Keep** (leaves it, and doesn't ask again).
+- **Not ticked, but still in Moho?** If a script you haven't ticked is in Moho's scripts folder and the launcher didn't put it there, Launch Moho asks what to do: **Take out of Moho** (moves it to a Scripts To Delete folder; nothing is deleted), **Tick it** (it loads, and from then on you turn it on and off in the launcher) or **Never warn again about this file** (it keeps loading, even when it isn't ticked).
 - **A different version already in Moho?** If Moho's scripts folder has a copy the launcher didn't put there, and your library has a different version, the launcher asks once: use the library's version (your copy is backed up first), or keep yours. If you keep yours, it asks again only when the library version changes.
-- **Your own scripts are safe.** By itself, the launcher only ever removes files it put there. Anything else moves only if you click **Move out**.
+- **Your own scripts are safe.** By itself, the launcher only ever removes files it put there. Anything else moves only if you click **Take out of Moho**.
 
 ## Requirements
 - Moho Pro 14 on Windows 10 or 11 (uses Windows PowerShell, which comes with Windows). Tested on 14.5.1. Mac is not supported.

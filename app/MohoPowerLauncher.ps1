@@ -278,7 +278,8 @@ function Show-AddedNotice($added) {
 # #14: at Launch Moho, scripts that aren't ticked but would load anyway, because the launcher didn't
 # put them in Moho. Each button acts on the ticked rows, which then leave the list; the window closes
 # when it's empty. Closing it early leaves the rest as they are, to be asked about next time.
-# Returns @{ Move; Adopt; Keep }: lists of what MPL-FindUnticked found.
+# Returns @{ Move; Adopt; Keep }: lists of what MPL-FindUnticked found. (The buttons say Take out of
+# Moho, Tick it, and Never warn again about this file.)
 function Show-UntickedDialog($strays) {
     $picked = @{
         Move  = New-Object System.Collections.Generic.List[object]
@@ -295,20 +296,20 @@ function Show-UntickedDialog($strays) {
     $ask.MinimizeBox = $false
     $ask.TopMost = $true
     $ask.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
-    $ask.ClientSize = New-Object System.Drawing.Size(560, 372)
+    $ask.ClientSize = New-Object System.Drawing.Size(660, 420)
     if ($Icon) { $ask.Icon = $Icon }
 
     $text = New-Object System.Windows.Forms.Label
     $text.Text = "These scripts aren't ticked, but Moho will load them anyway.`n" +
                  "The launcher didn't put them there, so it won't touch them without asking."
     $text.Location = New-Object System.Drawing.Point(16, 14)
-    $text.Size = New-Object System.Drawing.Size(528, 44)
+    $text.Size = New-Object System.Drawing.Size(628, 44)
 
     $list = New-Object System.Windows.Forms.CheckedListBox
     $list.CheckOnClick = $true
     $list.HorizontalScrollbar = $true
     $list.Location = New-Object System.Drawing.Point(16, 62)
-    $list.Size = New-Object System.Drawing.Size(528, 204)
+    $list.Size = New-Object System.Drawing.Size(628, 150)
     foreach ($stray in $strays) {
         $where = @($stray.Scripts)[0].Rel
         if (@($stray.Scripts).Count -gt 1) { $where += " and $(@($stray.Scripts).Count - 1) more" }
@@ -317,46 +318,47 @@ function Show-UntickedDialog($strays) {
     }
 
     $hint = New-Object System.Windows.Forms.Label
-    $hint.Text = 'For the ticked rows:'
+    $hint.Text = 'What should happen to the scripts ticked above?'
     $hint.AutoSize = $true
-    $hint.Location = New-Object System.Drawing.Point(16, 276)
+    $hint.Location = New-Object System.Drawing.Point(16, 222)
 
-    $tip = New-Object System.Windows.Forms.ToolTip
-    $tip.AutoPopDelay = 20000
-    $tip.Active = ($S.ShowTooltips -ne $false)
-    $left = 16
+    # one row per choice: the button, and beside it what it does
+    $top = 250
     foreach ($choice in @(
-        @{ Text = 'Move out'; What = 'Move';  Tip = "Take them out of Moho, into the Scripts To Delete folder`n$([char]0x2022)  Nothing is deleted" },
-        @{ Text = 'Adopt';    What = 'Adopt'; Tip = "Tick them, and let the launcher look after them from now on" },
-        @{ Text = 'Keep';     What = 'Keep';  Tip = "Leave them in Moho, and don't ask about them again" }
+        @{ Text = 'Take out of Moho';                  What = 'Move';  Does = 'Moves it to the Scripts To Delete folder. Nothing is deleted.' },
+        @{ Text = 'Tick it (load in Moho)';            What = 'Adopt'; Does = 'From now on, you turn it on and off in the launcher.' },
+        @{ Text = 'Never warn again about this file';  What = 'Keep';  Does = "It keeps loading in Moho, even when it isn't ticked." },
+        @{ Text = 'Ask me later';                      What = '';      Does = 'Changes nothing this time.' }
     )) {
         $button = New-Object System.Windows.Forms.Button
         $button.Text = $choice.Text
-        $button.Tag = $choice.What
-        $button.Size = New-Object System.Drawing.Size(120, 32)
-        $button.Location = New-Object System.Drawing.Point($left, 324)
-        $tip.SetToolTip($button, $choice.Tip)
-        $button.Add_Click({
-            param($sender, $e)
-            for ($i = $list.Items.Count - 1; $i -ge 0; $i--) {
-                if (-not $list.GetItemChecked($i)) { continue }
-                $picked[[string]$sender.Tag].Add($rows[$i])
-                $rows.RemoveAt($i)
-                $list.Items.RemoveAt($i)
-            }
-            if ($list.Items.Count -eq 0) { $ask.Close() }
-        })
-        $ask.Controls.Add($button)
-        $left += 128
+        $button.Size = New-Object System.Drawing.Size(230, 32)
+        $button.Location = New-Object System.Drawing.Point(16, $top)
+        $does = New-Object System.Windows.Forms.Label
+        $does.Text = $choice.Does
+        $does.TextAlign = 'MiddleLeft'
+        $does.Location = New-Object System.Drawing.Point(256, ($top - 2))
+        $does.Size = New-Object System.Drawing.Size(388, 36)
+        if ($choice.What) {
+            $button.Tag = $choice.What
+            $button.Add_Click({
+                param($sender, $e)
+                for ($i = $list.Items.Count - 1; $i -ge 0; $i--) {
+                    if (-not $list.GetItemChecked($i)) { continue }
+                    $picked[[string]$sender.Tag].Add($rows[$i])
+                    $rows.RemoveAt($i)
+                    $list.Items.RemoveAt($i)
+                }
+                if ($list.Items.Count -eq 0) { $ask.Close() }
+            })
+        } else {
+            $button.DialogResult = 'Cancel'
+            $later = $button
+        }
+        $ask.Controls.AddRange(@($button, $does))
+        $top += 40
     }
-
-    $later = New-Object System.Windows.Forms.Button
-    $later.Text = 'Ask me later'
-    $later.Size = New-Object System.Drawing.Size(120, 32)
-    $later.Location = New-Object System.Drawing.Point(424, 324)
-    $later.DialogResult = 'Cancel'
-    $tip.SetToolTip($later, 'Change nothing this time')
-    $ask.Controls.AddRange(@($text, $list, $hint, $later))
+    $ask.Controls.AddRange(@($text, $list, $hint))
     $ask.CancelButton = $later                        # Esc changes nothing; no AcceptButton
     $ask.Add_Shown({ [void]$later.Focus() })
     [void]$ask.ShowDialog()

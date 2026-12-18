@@ -17,7 +17,7 @@
 # ---------- names and places ----------
 $MPL = @{}
 $MPL.Name      = 'Moho Power Launcher'
-$MPL.Version   = '1.3.0h'
+$MPL.Version   = '1.3.0i'
 $MPL.MutexName = 'Local\MohoPowerLauncher.Running'   # held while a launcher window is open
 
 $MPL.AppDir   = $PSScriptRoot
@@ -1223,7 +1223,8 @@ function MPL-LeaveAlone($s, $added) {
 #  A script the launcher didn't install stays in Moho when it's unticked. Scripts the library
 #  has never seen are added when the launcher opens (MPL-FindMohoInstalled). These are the rest:
 #  your library has the script, it isn't ticked, and a copy the launcher didn't put there is in
-#  Moho's scripts folder. At Launch Moho the launcher asks: Move out, Adopt or Keep.
+#  Moho's scripts folder. At Launch Moho the launcher asks: take it out of Moho,
+#  tick it, or never warn again (MPL-MoveOut, MPL-AdoptUnticked, MPL-KeepUnticked).
 
 # One entry per library script: @{ Key; Name; Item; Scripts }. Scripts holds @{ Rel; Files }:
 # the .lua, and everything that goes with it (its icons, its ScriptResources folder).
