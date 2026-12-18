@@ -35,8 +35,9 @@ Choose the Moho scripts you want to load at Moho run time. Feature rich and FREE
 - **Downloaded a script?** Click **Install script...**, pick the .zip or .lua, then choose its column and the name to show.
 - **Edited a script in Moho's scripts folder?** The next launch saves your edit into your library, so your version is the one that comes back. The old copy goes to *scripts master folder\_backups* first. If the library copy changed too (a newer download), nothing is overwritten: both versions are kept and the launcher tells you where.
 - **Columns.** Draw, Rig, Animate, All Purpose and Unsorted are always there. Add up to five of your own with **Columns...**; they sit in a second row. Removing one sends its scripts to Unsorted.
+- **Not ticked, but still in Moho?** If a script you haven't ticked is in Moho's scripts folder and the launcher didn't put it there, Launch Moho asks what to do: **Move out** (into a Scripts To Delete folder; nothing is deleted), **Adopt** (ticks it, and the launcher looks after it from then on) or **Keep** (leaves it, and doesn't ask again).
 - **A different version already in Moho?** If Moho's scripts folder has a copy the launcher didn't put there, and your library has a different version, the launcher asks once: use the library's version (your copy is backed up first), or keep yours. If you keep yours, it asks again only when the library version changes.
-- **Your own scripts are safe.** The launcher only ever removes files it put there itself.
+- **Your own scripts are safe.** By itself, the launcher only ever removes files it put there. Anything else moves only if you click **Move out**.
 
 ## Requirements
 - Moho Pro 14 on Windows 10 or 11 (uses Windows PowerShell, which comes with Windows). Tested on 14.5.1. Mac is not supported.

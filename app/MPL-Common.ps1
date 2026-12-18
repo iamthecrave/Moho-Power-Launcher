@@ -17,7 +17,7 @@
 # ---------- names and places ----------
 $MPL = @{}
 $MPL.Name      = 'Moho Power Launcher'
-$MPL.Version   = '1.3.0f'
+$MPL.Version   = '1.3.0g'
 $MPL.MutexName = 'Local\MohoPowerLauncher.Running'   # held while a launcher window is open
 
 $MPL.AppDir   = $PSScriptRoot
@@ -1214,6 +1214,168 @@ function MPL-LeaveAlone($s, $added) {
     $settings.LeaveAlone = $leaveAlone.ToArray()
     $settings.Selected = $ticked.ToArray()
     MPL-SaveSettings $settings
+}
+
+
+# ==========================================================================
+#  Unticked scripts that would still load  (#14)
+# ==========================================================================
+#  A script the launcher didn't install stays in Moho when it's unticked. Scripts the library
+#  has never seen are added when the launcher opens (MPL-FindMohoInstalled). These are the rest:
+#  your library has the script, it isn't ticked, and a copy the launcher didn't put there is in
+#  Moho's scripts folder. At Launch Moho the launcher asks: Move out, Adopt or Keep.
+
+# One entry per library script: @{ Key; Name; Item; Scripts }. Scripts holds @{ Rel; Files }:
+# the .lua, and everything that goes with it (its icons, its ScriptResources folder).
+# $allItems: the whole library, hidden scripts included. $chosen: the ticked ones.
+function MPL-FindUnticked($s, $allItems, $chosen) {
+    $scripts = MPL-ScriptsFolder $s
+    $rec = MPL-LoadRecord
+    if ($rec.Broken) { return @() }
+    $leaveAlone = @{}
+    foreach ($r in (MPL-Flatten $s.LeaveAlone)) { $leaveAlone[$r.ToLower()] = $true }
+
+    # --- scripts in Moho the launcher didn't install
+    $loose = @()
+    foreach ($kind in @('tool', 'button', 'menu', 'layer')) {
+        $dir = Join-Path $scripts $kind
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        foreach ($file in (Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.lua')) {
+            $rel = $file.FullName.Substring($scripts.Length).TrimStart('\', '/')
+            if ($file.Name.StartsWith('_')) { continue }
+            if ($rec.Files.ContainsKey($rel.ToLower()) -or $leaveAlone.ContainsKey($rel.ToLower())) { continue }
+            $loose += [pscustomobject]@{ File = $file; Rel = $rel }
+        }
+    }
+    if ($loose.Count -eq 0) { return @() }
+
+    # --- which library script each one belongs to
+    $tickedKeys = @{}
+    foreach ($item in $chosen) { $tickedKeys[$item.Key] = $true }
+    $wanted = @{}                          # every file the ticked scripts put in Moho
+    $tickedNames = @{}                     # the .lua names among them
+    $byRel = @{}
+    $byName = @{}
+    foreach ($item in $allItems) {
+        if (-not $item.Loose -and -not (MPL-PackageRoot $item.Path)) { continue }
+        $ticked = $tickedKeys.ContainsKey($item.Key)
+        foreach ($f in (MPL-PackageFiles $s $item)) {
+            $rel = $f.Rel.ToLower()
+            if ($ticked) { $wanted[$rel] = $true }
+            if (-not $rel.EndsWith('.lua') -or $rel -match '^utility[\\/]') { continue }
+            $name = [IO.Path]::GetFileNameWithoutExtension($rel)
+            if ($ticked) { $tickedNames[$name] = $true; continue }
+            if (-not $byRel.ContainsKey($rel))   { $byRel[$rel] = $item }
+            if (-not $byName.ContainsKey($name)) { $byName[$name] = $item }
+        }
+        if (-not $ticked -and -not $byName.ContainsKey($item.Key)) { $byName[$item.Key] = $item }
+    }
+
+    $found = [ordered]@{}
+    foreach ($x in $loose) {
+        $rel = $x.Rel.ToLower()
+        $name = $x.File.BaseName.ToLower()
+        if ($wanted.ContainsKey($rel) -or $tickedNames.ContainsKey($name)) { continue }     # ticked: MPL-Apply deals with it
+        $item = $byRel[$rel]
+        if (-not $item) { $item = $byName[$name] }
+        if (-not $item) { continue }
+
+        $files = @($x.Rel)
+        $relDir = Split-Path -Parent $x.Rel
+        $with = @(MPL-IconFiles $x.File.DirectoryName $x.File.BaseName | ForEach-Object { Join-Path $relDir $_.Name })
+        $resources = Join-Path (Join-Path $scripts 'ScriptResources') $x.File.BaseName
+        if (Test-Path -LiteralPath $resources) {
+            $with += @(Get-ChildItem -LiteralPath $resources -Recurse -File |
+                       ForEach-Object { $_.FullName.Substring($scripts.Length).TrimStart('\', '/') })
+        }
+        foreach ($w in $with) {
+            if (-not $rec.Files.ContainsKey($w.ToLower()) -and -not $wanted.ContainsKey($w.ToLower())) { $files += $w }
+        }
+        if (-not $found.Contains($item.Key)) {
+            $found[$item.Key] = [pscustomobject]@{ Key = $item.Key; Name = $item.Name; Item = $item; Scripts = @() }
+        }
+        $found[$item.Key].Scripts += [pscustomobject]@{ Rel = $x.Rel; Files = $files }
+    }
+    return @($found.Values | Sort-Object Name)
+}
+
+# Move out: into <Custom Content Folder>\Scripts To Delete\unticked <date>\, laid out as they were
+# in Moho's scripts folder, so they can be put back. Nothing is deleted. Returns how many scripts moved.
+function MPL-MoveOut($s, $scriptList) {
+    $scripts = MPL-ScriptsFolder $s
+    $folderName = 'unticked {0:yyyy-MM-dd HHmmss}' -f (Get-Date)
+    $target = Join-Path (Join-Path $s.ContentFolder 'Scripts To Delete') $folderName
+    $moved = @()
+    foreach ($one in $scriptList) {
+        try {
+            foreach ($rel in $one.Files) {                      # the .lua first: if it's held, its icons stay with it
+                $from = Join-Path $scripts $rel
+                if (-not (Test-Path -LiteralPath $from)) { continue }
+                $to = Join-Path $target $rel
+                $parent = Split-Path -Parent $to
+                if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+                MPL-Retry { Move-Item -LiteralPath $from -Destination $to -ErrorAction Stop } "Moving $(Split-Path -Leaf $rel)" 4
+                MPL-Log "Moved out of Moho: $rel  ->  $to"
+            }
+            $moved += $one
+        } catch {
+            MPL-Warn "Couldn't move '$($one.Rel)' out of Moho, so it may still load: $($_.Exception.Message)"
+        }
+    }
+    if ($moved.Count -eq 0) { return 0 }
+    $word = 'scripts'
+    if ($moved.Count -eq 1) { $word = 'script' }
+    MPL-Note "Moved $($moved.Count) $word out of Moho. To get them back, look in:`n$target"
+
+    # A line someone typed into Moho's tool list by hand isn't the launcher's to change, so say so
+    $listPath = Join-Path (Join-Path $scripts 'tool') '_tool_list.txt'
+    if (Test-Path -LiteralPath $listPath) {
+        $format = MPL-ReadLines $listPath
+        $theirs = MPL-StripOurs $format.Lines (MPL-LoadRecord)
+        foreach ($one in $moved) {
+            if ($one.Rel -notmatch '^tool[\\/]') { continue }
+            $name = [IO.Path]::GetFileNameWithoutExtension($one.Rel)
+            if (@($theirs | Where-Object { $_ -match ('^\s*(tool|button)\s+' + [regex]::Escape($name) + '(\s|$)') }).Count -gt 0) {
+                MPL-Note "'$name' still has a line in Moho's _tool_list.txt that the launcher didn't write, so it's left there."
+            }
+        }
+    }
+    return $moved.Count
+}
+
+# Adopt: the launcher looks after these from now on, so unticking them works. A copy that matches the
+# library is simply taken over. One that differs is left for MPL-Apply, which asks which version to
+# use (#10). One in a different place from the library's version is moved out, or Moho would load both.
+# The caller ticks them.
+function MPL-AdoptUnticked($s, $strays) {
+    $elsewhere = @()
+    foreach ($stray in $strays) {
+        $package = @(MPL-PackageFiles $s $stray.Item)
+        $inPackage = @{}
+        foreach ($f in $package) { $inPackage[$f.Rel.ToLower()] = $f }
+        $same = @()
+        foreach ($one in $stray.Scripts) {
+            if (-not $inPackage.ContainsKey($one.Rel.ToLower())) { $elsewhere += $one; continue }
+            foreach ($rel in $one.Files) { if ($inPackage.ContainsKey($rel.ToLower())) { $same += $inPackage[$rel.ToLower()] } }
+        }
+        if ($same.Count -gt 0) { MPL-Adopt $s $stray.Name $same $stray.Key }
+        MPL-Log "Adopted: '$($stray.Name)' is ticked, and the launcher looks after it now."
+    }
+    if ($elsewhere.Count -gt 0) { [void](MPL-MoveOut $s $elsewhere) }
+}
+
+# Keep: they stay in Moho as they are, and the launcher doesn't ask about these files again.
+function MPL-KeepUnticked($s, $strays) {
+    $leaveAlone = New-Object System.Collections.Generic.List[string]
+    foreach ($r in (MPL-Flatten $s.LeaveAlone)) { $leaveAlone.Add($r) }
+    foreach ($stray in $strays) {
+        foreach ($one in $stray.Scripts) {
+            if (-not $leaveAlone.Contains($one.Rel.ToLower())) { $leaveAlone.Add($one.Rel.ToLower()) }
+        }
+        MPL-Log "Kept: '$($stray.Name)' stays in Moho though it isn't ticked."
+    }
+    $s.LeaveAlone = $leaveAlone.ToArray()
+    MPL-SaveSettings $s
 }
 
 

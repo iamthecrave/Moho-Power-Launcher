@@ -275,6 +275,95 @@ function Show-AddedNotice($added) {
     $pick.Dispose()
 }
 
+# #14: at Launch Moho, scripts that aren't ticked but would load anyway, because the launcher didn't
+# put them in Moho. Each button acts on the ticked rows, which then leave the list; the window closes
+# when it's empty. Closing it early leaves the rest as they are, to be asked about next time.
+# Returns @{ Move; Adopt; Keep }: lists of what MPL-FindUnticked found.
+function Show-UntickedDialog($strays) {
+    $picked = @{
+        Move  = New-Object System.Collections.Generic.List[object]
+        Adopt = New-Object System.Collections.Generic.List[object]
+        Keep  = New-Object System.Collections.Generic.List[object]
+    }
+    $rows = New-Object System.Collections.Generic.List[object]
+
+    $ask = New-Object System.Windows.Forms.Form
+    $ask.Text = "$($MPL.Name) - Not ticked, but still in Moho"
+    $ask.StartPosition = 'CenterScreen'
+    $ask.FormBorderStyle = 'FixedDialog'
+    $ask.MaximizeBox = $false
+    $ask.MinimizeBox = $false
+    $ask.TopMost = $true
+    $ask.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
+    $ask.ClientSize = New-Object System.Drawing.Size(560, 372)
+    if ($Icon) { $ask.Icon = $Icon }
+
+    $text = New-Object System.Windows.Forms.Label
+    $text.Text = "These scripts aren't ticked, but Moho will load them anyway.`n" +
+                 "The launcher didn't put them there, so it won't touch them without asking."
+    $text.Location = New-Object System.Drawing.Point(16, 14)
+    $text.Size = New-Object System.Drawing.Size(528, 44)
+
+    $list = New-Object System.Windows.Forms.CheckedListBox
+    $list.CheckOnClick = $true
+    $list.HorizontalScrollbar = $true
+    $list.Location = New-Object System.Drawing.Point(16, 62)
+    $list.Size = New-Object System.Drawing.Size(528, 204)
+    foreach ($stray in $strays) {
+        $where = @($stray.Scripts)[0].Rel
+        if (@($stray.Scripts).Count -gt 1) { $where += " and $(@($stray.Scripts).Count - 1) more" }
+        $rows.Add($stray)
+        [void]$list.Items.Add("$($stray.Name)   ($where)", $true)
+    }
+
+    $hint = New-Object System.Windows.Forms.Label
+    $hint.Text = 'For the ticked rows:'
+    $hint.AutoSize = $true
+    $hint.Location = New-Object System.Drawing.Point(16, 276)
+
+    $tip = New-Object System.Windows.Forms.ToolTip
+    $tip.AutoPopDelay = 20000
+    $tip.Active = ($S.ShowTooltips -ne $false)
+    $left = 16
+    foreach ($choice in @(
+        @{ Text = 'Move out'; What = 'Move';  Tip = "Take them out of Moho, into the Scripts To Delete folder`n$([char]0x2022)  Nothing is deleted" },
+        @{ Text = 'Adopt';    What = 'Adopt'; Tip = "Tick them, and let the launcher look after them from now on" },
+        @{ Text = 'Keep';     What = 'Keep';  Tip = "Leave them in Moho, and don't ask about them again" }
+    )) {
+        $button = New-Object System.Windows.Forms.Button
+        $button.Text = $choice.Text
+        $button.Tag = $choice.What
+        $button.Size = New-Object System.Drawing.Size(120, 32)
+        $button.Location = New-Object System.Drawing.Point($left, 324)
+        $tip.SetToolTip($button, $choice.Tip)
+        $button.Add_Click({
+            param($sender, $e)
+            for ($i = $list.Items.Count - 1; $i -ge 0; $i--) {
+                if (-not $list.GetItemChecked($i)) { continue }
+                $picked[[string]$sender.Tag].Add($rows[$i])
+                $rows.RemoveAt($i)
+                $list.Items.RemoveAt($i)
+            }
+            if ($list.Items.Count -eq 0) { $ask.Close() }
+        })
+        $ask.Controls.Add($button)
+        $left += 128
+    }
+
+    $later = New-Object System.Windows.Forms.Button
+    $later.Text = 'Ask me later'
+    $later.Size = New-Object System.Drawing.Size(120, 32)
+    $later.Location = New-Object System.Drawing.Point(424, 324)
+    $later.DialogResult = 'Cancel'
+    $tip.SetToolTip($later, 'Change nothing this time')
+    $ask.Controls.AddRange(@($text, $list, $hint, $later))
+    $ask.CancelButton = $later                        # Esc changes nothing; no AcceptButton
+    $ask.Add_Shown({ [void]$later.Focus() })
+    [void]$ask.ShowDialog()
+    $ask.Dispose()
+    return $picked
+}
+
 try {
     $found = @(MPL-FindMohoInstalled $S)
     if ($found.Count -gt 0) {
@@ -1114,6 +1203,20 @@ if (-not (MPL-SameFolder $mohoReads $S.ContentFolder)) {
 
 try {
     MPL-Log "Launch: $($chosen.Count) scripts ticked. Moho: $($S.MohoPath)"
+    # #14: not ticked, but Moho would load them anyway. Ask before changing anything.
+    $strays = @(MPL-FindUnticked $S $AllItems $chosen)
+    if ($strays.Count -gt 0) {
+        $picked = Show-UntickedDialog $strays
+        if ($picked.Keep.Count -gt 0) { MPL-KeepUnticked $S $picked.Keep }
+        if ($picked.Move.Count -gt 0) { [void](MPL-MoveOut $S @($picked.Move | ForEach-Object { $_.Scripts })) }
+        if ($picked.Adopt.Count -gt 0) {
+            MPL-AdoptUnticked $S $picked.Adopt
+            $adopted = @($picked.Adopt | ForEach-Object { $_.Key })
+            $chosen += @($picked.Adopt | ForEach-Object { $_.Item })
+            $S.Hidden = [string[]]@((MPL-Flatten $S.Hidden) | Where-Object { $adopted -notcontains $_ })   # ticked, so shown
+            Save-Choices @($chosen | ForEach-Object { $_.Key })
+        }
+    }
     [void](MPL-Apply $S $chosen)
     if ($script:MPLConflicts.Count -gt 0) {
         # #10: the library has different versions of scripts already in Moho. Ask once.
