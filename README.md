@@ -50,7 +50,7 @@ Choose the Moho scripts you want to load at Moho run time. Feature rich and FREE
 
 ## Installing
 1. Download the zip and unzip it (right-click > **Extract All**).
-2. Double-click **Install Moho Power Launcher**.
+2. Double-click **Install Moho Power Launcher.bat**. (Windows may hide the ".bat".)
 3. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 4. Check the three places it found, then click **Install**.
 

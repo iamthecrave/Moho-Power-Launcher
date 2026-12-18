@@ -20,10 +20,10 @@ Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $ErrorActionPreference = 'Stop'
 
-# Runs from the unzipped download (app\MPL-Setup.ps1, via 'Install Moho Power Launcher.cmd') or from the installed copy
+# Runs from the unzipped download (app\MPL-Setup.ps1, via 'Install Moho Power Launcher.bat') or from the installed copy
 $AppFiles = $PSScriptRoot                                   # the app folder
-$Download = Split-Path -Parent $AppFiles                    # the unzipped download (the Install .cmd, README, LICENSE)
-if (-not (Get-ChildItem -LiteralPath $Download -Filter 'Install*.cmd' -File -ErrorAction SilentlyContinue)) { $Download = $AppFiles }
+$Download = Split-Path -Parent $AppFiles                    # the unzipped download (the Install .bat, README, LICENSE)
+if (-not (Get-ChildItem -LiteralPath $Download -Filter 'Install*.bat' -File -ErrorAction SilentlyContinue)) { $Download = $AppFiles }
 . (Join-Path $AppFiles 'MPL-Common.ps1')
 
 $Name        = $MPL.Name
