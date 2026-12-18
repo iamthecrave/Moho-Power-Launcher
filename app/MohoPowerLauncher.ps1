@@ -296,19 +296,51 @@ function Show-UntickedDialog($strays) {
     $ask.MinimizeBox = $false
     $ask.TopMost = $true
     $ask.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
-    $ask.ClientSize = New-Object System.Drawing.Size(660, 420)
+    $ask.ClientSize = New-Object System.Drawing.Size(680, 460)
     if ($Icon) { $ask.Icon = $Icon }
 
+    # The wording for one script, or for several
+    if (@($strays).Count -eq 1) {
+        $say = @{
+            Head   = "Moho will load this script, even though you didn't tick it."
+            Why    = "It got into Moho's scripts folder some other way"
+            Hint   = 'Choose what to do with this script:'
+            Tick   = 'Tick it (load in Moho)'
+            Never  = 'Never warn again about this file'
+            OutDoes   = 'Moves it to the Scripts To Delete folder. Nothing is deleted.'
+            TickDoes  = 'It loads now. From then on, you turn it on and off in the launcher.'
+            NeverDoes = "It keeps loading, even when it isn't ticked."
+            LaterDoes = "Changes nothing. It loads this time, and you'll be asked again next launch."
+        }
+    } else {
+        $say = @{
+            Head   = "Moho will load these scripts, even though you didn't tick them."
+            Why    = "They got into Moho's scripts folder some other way"
+            Hint   = 'Choose what to do with the selected scripts:'
+            Tick   = 'Tick them (load in Moho)'
+            Never  = 'Never warn again about these files'
+            OutDoes   = 'Moves them to the Scripts To Delete folder. Nothing is deleted.'
+            TickDoes  = 'They load now. From then on, you turn them on and off in the launcher.'
+            NeverDoes = "They keep loading, even when they aren't ticked."
+            LaterDoes = "Changes nothing. They load this time, and you'll be asked again next launch."
+        }
+    }
+
+    $head = New-Object System.Windows.Forms.Label
+    $head.Text = $say.Head
+    $head.Font = New-Object System.Drawing.Font('Segoe UI', 10.5, [System.Drawing.FontStyle]::Bold)
+    $head.Location = New-Object System.Drawing.Point(16, 12)
+    $head.Size = New-Object System.Drawing.Size(628, 24)
     $text = New-Object System.Windows.Forms.Label
-    $text.Text = "These scripts aren't ticked, but Moho will load them anyway.`n" +
-                 "The launcher didn't put them there, so it won't touch them without asking."
-    $text.Location = New-Object System.Drawing.Point(16, 14)
-    $text.Size = New-Object System.Drawing.Size(628, 44)
+    $text.Text = $say.Why + ": copied in by hand, for example, or added with Moho's own Install Script. " +
+                 "The launcher only removes scripts it installed itself, so it needs you to decide."
+    $text.Location = New-Object System.Drawing.Point(16, 40)
+    $text.Size = New-Object System.Drawing.Size(628, 58)
 
     $list = New-Object System.Windows.Forms.CheckedListBox
     $list.CheckOnClick = $true
     $list.HorizontalScrollbar = $true
-    $list.Location = New-Object System.Drawing.Point(16, 62)
+    $list.Location = New-Object System.Drawing.Point(16, 102)
     $list.Size = New-Object System.Drawing.Size(628, 150)
     foreach ($stray in $strays) {
         $where = @($stray.Scripts)[0].Rel
@@ -318,17 +350,17 @@ function Show-UntickedDialog($strays) {
     }
 
     $hint = New-Object System.Windows.Forms.Label
-    $hint.Text = 'What should happen to the scripts ticked above?'
+    $hint.Text = $say.Hint
     $hint.AutoSize = $true
-    $hint.Location = New-Object System.Drawing.Point(16, 222)
+    $hint.Location = New-Object System.Drawing.Point(16, 262)
 
     # one row per choice: the button, and beside it what it does
-    $top = 250
+    $top = 290
     foreach ($choice in @(
-        @{ Text = 'Take out of Moho';                  What = 'Move';  Does = 'Moves it to the Scripts To Delete folder. Nothing is deleted.' },
-        @{ Text = 'Tick it (load in Moho)';            What = 'Adopt'; Does = 'From now on, you turn it on and off in the launcher.' },
-        @{ Text = 'Never warn again about this file';  What = 'Keep';  Does = "It keeps loading in Moho, even when it isn't ticked." },
-        @{ Text = 'Ask me later';                      What = '';      Does = 'Changes nothing this time.' }
+        @{ Text = 'Take out of Moho'; What = 'Move';  Does = $say.OutDoes },
+        @{ Text = $say.Tick;          What = 'Adopt'; Does = $say.TickDoes },
+        @{ Text = $say.Never;         What = 'Keep';  Does = $say.NeverDoes },
+        @{ Text = 'Ask me later';     What = '';      Does = $say.LaterDoes }
     )) {
         $button = New-Object System.Windows.Forms.Button
         $button.Text = $choice.Text
@@ -338,7 +370,7 @@ function Show-UntickedDialog($strays) {
         $does.Text = $choice.Does
         $does.TextAlign = 'MiddleLeft'
         $does.Location = New-Object System.Drawing.Point(256, ($top - 2))
-        $does.Size = New-Object System.Drawing.Size(388, 36)
+        $does.Size = New-Object System.Drawing.Size(412, 36)
         if ($choice.What) {
             $button.Tag = $choice.What
             $button.Add_Click({
@@ -358,7 +390,7 @@ function Show-UntickedDialog($strays) {
         $ask.Controls.AddRange(@($button, $does))
         $top += 40
     }
-    $ask.Controls.AddRange(@($text, $list, $hint))
+    $ask.Controls.AddRange(@($head, $text, $list, $hint))
     $ask.CancelButton = $later                        # Esc changes nothing; no AcceptButton
     $ask.Add_Shown({ [void]$later.Focus() })
     [void]$ask.ShowDialog()
