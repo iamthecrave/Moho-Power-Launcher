@@ -1165,6 +1165,12 @@ $everything.Add_Click({ Set-AllTicks $true })
 $nothing.Add_Click({ Set-AllTicks $false })
 
 $form.Controls.AddRange(@($libraryLabel, $trash, $tickedOnly, $everything, $nothing, $launch, $cancel))
+$tips.SetToolTip($clearSearch, 'Clear the search')
+$tips.SetToolTip($tickedOnly,  'Hide the unticked scripts')
+$tips.SetToolTip($everything,  'Tick every script shown')
+$tips.SetToolTip($nothing,     'Untick every script shown')
+$tips.SetToolTip($launch,      'Start Moho with the ticked scripts')
+$tips.SetToolTip($cancel,      "Close without starting Moho; changed ticks aren't saved")
 $form.AcceptButton = $launch
 $form.CancelButton = $cancel
 Refresh-ConfigList $script:LastConfig

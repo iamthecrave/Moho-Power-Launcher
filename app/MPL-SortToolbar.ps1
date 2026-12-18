@@ -123,23 +123,16 @@ $form.ClientSize = New-Object System.Drawing.Size(660, 560)
 $form.KeyPreview = $true                      # Ctrl+F goes to the search box
 if ($Icon) { $form.Icon = $Icon }
 
-$purpose = New-Object System.Windows.Forms.Label            # what the window is for; $info says how to use it
+$purpose = New-Object System.Windows.Forms.Label            # what the window is for; the buttons' tooltips say the rest
 $purpose.Text = "Choose where your add-on tools appear on Moho's Tools panel."
 $purpose.Font = New-Object System.Drawing.Font($form.Font, [System.Drawing.FontStyle]::Bold)
-$purpose.Location = New-Object System.Drawing.Point(12, 7)
+$purpose.Location = New-Object System.Drawing.Point(12, 9)
 $purpose.Size = New-Object System.Drawing.Size(636, 18)
 $form.Controls.Add($purpose)
 
-$info = New-Object System.Windows.Forms.Label
-$info.Text = "Pick a Tools-panel group for each add-on tool. Up / Down sets its place in the group. (Other) = Moho's Other group.`n" +
-             "Tick = switched on, the same as ticking it in the launcher. A grey tick is your own script: always on."
-$info.Location = New-Object System.Drawing.Point(12, 27)
-$info.Size = New-Object System.Drawing.Size(636, 31)
-$form.Controls.Add($info)
-
 $grid = New-Object System.Windows.Forms.DataGridView
-$grid.Location = New-Object System.Drawing.Point(12, 92)
-$grid.Size = New-Object System.Drawing.Size(530, 416)
+$grid.Location = New-Object System.Drawing.Point(12, 66)
+$grid.Size = New-Object System.Drawing.Size(530, 442)
 $grid.Anchor = 'Top,Bottom,Left,Right'
 $grid.AllowUserToAddRows = $false
 $grid.AllowUserToDeleteRows = $false
@@ -286,23 +279,23 @@ $grid.Add_CellValueChanged({
 $searchLabel = New-Object System.Windows.Forms.Label
 $searchLabel.Text = 'Search:'
 $searchLabel.AutoSize = $true
-$searchLabel.Location = New-Object System.Drawing.Point(12, 65)
+$searchLabel.Location = New-Object System.Drawing.Point(12, 39)
 $searchBox = New-Object System.Windows.Forms.TextBox
-$searchBox.Location = New-Object System.Drawing.Point(66, 61)
+$searchBox.Location = New-Object System.Drawing.Point(66, 35)
 $searchBox.Size = New-Object System.Drawing.Size(200, 28)
 $clearSearch = New-Object System.Windows.Forms.Button
 $clearSearch.Text = [string][char]0x00D7
-$clearSearch.Location = New-Object System.Drawing.Point(268, 60)
+$clearSearch.Location = New-Object System.Drawing.Point(268, 34)
 $clearSearch.Size = New-Object System.Drawing.Size(26, 25)
 $clearSearch.Enabled = $false
 $searchCount = New-Object System.Windows.Forms.Label
 $searchCount.AutoSize = $true
-$searchCount.Location = New-Object System.Drawing.Point(302, 65)
+$searchCount.Location = New-Object System.Drawing.Point(302, 39)
 $searchCount.ForeColor = [System.Drawing.SystemColors]::GrayText
 $form.Controls.AddRange(@($searchLabel, $searchBox, $clearSearch, $searchCount))
-$searchTips = New-Object System.Windows.Forms.ToolTip
-$searchTips.SetToolTip($searchBox, "Show only the tools that match`n•  Looks in names, file names, groups, launcher columns and Moho's descriptions`n•  Hidden tools keep their ticks and groups")
-$searchTips.SetToolTip($clearSearch, 'Clear the search')
+$tips = New-Object System.Windows.Forms.ToolTip
+$tips.SetToolTip($searchBox, "Show only the tools that match`n•  Looks in names, file names, groups, launcher columns and Moho's descriptions`n•  Hidden tools keep their ticks and groups")
+$tips.SetToolTip($clearSearch, 'Clear the search')
 
 # Show the rows that match the search and the "Show ticked only" box
 function Show-Filtered {
@@ -378,12 +371,12 @@ function Move-Row([int]$step) {
     $grid.CurrentCell = $grid.Rows[$to].Cells[1]
 }
 
-$upButton = New-SideButton 'Up' 60
+$upButton = New-SideButton 'Up' 34
 $upButton.Add_Click({ Move-Row -1 })
-$downButton = New-SideButton 'Down' 96
+$downButton = New-SideButton 'Down' 70
 $downButton.Add_Click({ Move-Row 1 })
 
-$newGroupButton = New-SideButton 'New group...' 144
+$newGroupButton = New-SideButton 'New group...' 118
 $newGroupButton.Add_Click({
     $typed = [Microsoft.VisualBasic.Interaction]::InputBox('Name for the new Tools-panel group:', 'New group', '')
     if (-not $typed) { return }
@@ -476,7 +469,7 @@ function Show-GroupDialog([string]$mode) {
     return $result
 }
 
-$renameGroupButton = New-SideButton 'Rename group...' 192
+$renameGroupButton = New-SideButton 'Rename group...' 166
 $renameGroupButton.Add_Click({
     $grid.EndEdit()
     $choice = Show-GroupDialog 'Rename'
@@ -496,7 +489,7 @@ $renameGroupButton.Add_Click({
     if ($map.Contains($old)) { $map[$new] = $map[$old]; $map.Remove($old) }
 })
 
-$deleteGroupButton = New-SideButton 'Delete group...' 228
+$deleteGroupButton = New-SideButton 'Delete group...' 202
 $deleteGroupButton.Add_Click({
     $grid.EndEdit()
     $choice = Show-GroupDialog 'Delete'
@@ -565,6 +558,17 @@ $launchButton.Anchor = 'Bottom,Right'
 $launchButton.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
 
 $form.Controls.AddRange(@($saveButton, $installedOnly, $launchButton, $cancelButton))
+
+$tips.SetToolTip($upButton,          'Move the tool up in its group')
+$tips.SetToolTip($downButton,        'Move the tool down in its group')
+$tips.SetToolTip($newGroupButton,    'Create a Tools-panel group')
+$tips.SetToolTip($renameGroupButton, 'Rename a group')
+$tips.SetToolTip($deleteGroupButton, 'Delete a group; its tools go back to (Other)')
+$tips.SetToolTip($installedOnly,     'Hide the unticked tools in this list')
+$tips.SetToolTip($saveButton,        'Save the changes and return to the launcher')
+$tips.SetToolTip($launchButton,      'Save the changes and start Moho')
+$tips.SetToolTip($cancelButton,      'Discard the changes')
+$tips.Active = ($S.ShowTooltips -ne $false)              # Settings > Show tooltips
 $form.CancelButton = $cancelButton
 
 # What was saved, in words: for the message and the log
