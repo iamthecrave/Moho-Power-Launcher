@@ -87,5 +87,14 @@ $script:MPLNotes.Clear()
 [void](MPL-MoveOut $S @(@(MPL-FindUnticked $S $all $on) | ForEach-Object { $_.Scripts }))
 Check 'the note says the line is left' (@($script:MPLNotes | Where-Object { $_ -like "*ff_out*_tool_list*" }).Count -eq 1)
 Check 'the line is untouched' ((Get-Content -Raw (Join-Path $Scripts 'tool/_tool_list.txt')) -like '*ff_out*')
+
+Write-Host '== moving the same script out several times in a row'
+$script:MPLWarnings.Clear()
+foreach ($n in 1..3) {
+    Put (Join-Path $Scripts 'tool/ff_out.lua') "-- copy $n"
+    [void](MPL-MoveOut $S @([pscustomobject]@{ Rel = 'tool/ff_out.lua'; Files = @('tool/ff_out.lua') }))
+}
+$kept = @(Get-ChildItem (Join-Path $Content 'Scripts To Delete') -Recurse -File -Filter 'ff_out.lua' | ForEach-Object { Get-Content -Raw $_.FullName })
+Check 'every copy moved and kept' (-not (Has 'tool/ff_out.lua') -and @($kept | Where-Object { $_ -like '-- copy*' }).Count -eq 3 -and $script:MPLWarnings.Count -eq 0)
 Remove-Item -Recurse -Force $Root
 if ($script:fails) { Write-Host "$($script:fails) FAILED"; exit 1 } else { Write-Host 'ALL PASS' }

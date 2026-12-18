@@ -1305,6 +1305,12 @@ function MPL-MoveOut($s, $scriptList) {
     $scripts = MPL-ScriptsFolder $s
     $folderName = 'unticked {0:yyyy-MM-dd HHmmss}' -f (Get-Date)
     $target = Join-Path (Join-Path $s.ContentFolder 'Scripts To Delete') $folderName
+    $base = $target                        # never on top of a file moved there a moment ago
+    $number = 2
+    while (@($scriptList | ForEach-Object { $_.Files } | Where-Object { Test-Path -LiteralPath (Join-Path $target $_) }).Count -gt 0) {
+        $target = "$base ($number)"
+        $number++
+    }
     $moved = @()
     foreach ($one in $scriptList) {
         try {
