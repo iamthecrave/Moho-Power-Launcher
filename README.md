@@ -20,8 +20,12 @@ Choose the Moho scripts you want to load at Moho run time. Feature rich and FREE
 - **Saved sets:** save a selection as "Rigging" or "Lip Sync" and switch with one pick.
 - **Install from a download:** pick the .zip or .lua you downloaded and it's in.
 - **Sort the Tools panel:** put add-on tools in Moho's groups or your own, in your order. Rename or delete your own groups, and switch scripts on or off right there.
+- **Search:** find a script by name, file name, column, toolbar group or description, in the main window and in Sort toolbar.
+- **Hide:** keep scripts you don't use out of sight without deleting them.
+- **Delete:** drag a script onto the trash can, or right-click > Delete. It asks first.
+- **Catches strays:** if an unticked script would load anyway, the launcher tells you and lets you choose what to do.
 - **Drag to organise:** drag a script to another column, or right-click > Move to.
-- **Safe:** only removes files it installed. Your own scripts are never touched.
+- **Safe:** by itself, it only removes files it installed. Your own scripts stay put unless you say otherwise.
 - **Clean undo:** untick everything and Moho is back exactly as it was.
 - **Easy install:** double-click to install, no admin rights. Uninstall keeps your scripts.
 - **Free** for non-commercial use.
@@ -32,9 +36,11 @@ Choose the Moho scripts you want to load at Moho run time. Feature rich and FREE
 
 - **Your library.** Every script lives in its own folder in *scripts master folder*, inside your Moho Pro folder. When you click **Launch Moho**, the launcher copies the ticked scripts into Moho's scripts folder and takes the unticked ones out.
 - **Installed a script with Moho's own Scripts > Install Script?** Nothing to do. Next time the launcher opens, it adds that script by itself: ticked, in the **Unsorted** column. Drag it to any column. If you'd rather the launcher left a script alone (work in progress, say), click **Not these...** and tick it; it stays in Moho as it is.
-- **Downloaded a script?** Click **Install script...**, pick the .zip or .lua, then choose its column and the name to show.
+- **Downloaded a script?** Click **Install script...**, pick the .zip or .lua, then choose its column and the name to show. If the download holds more than one version (a menu version and a Tools-panel version, say), the launcher asks which one you want.
 - **Edited a script in Moho's scripts folder?** The next launch saves your edit into your library, so your version is the one that comes back. The old copy goes to *scripts master folder\_backups* first. If the library copy changed too (a newer download), nothing is overwritten: both versions are kept and the launcher tells you where.
 - **Columns.** Draw, Rig, Animate, All Purpose and Unsorted are always there. Add up to five of your own with **Columns...**; they sit in a second row. Removing one sends its scripts to Unsorted.
+- **Hiding a script.** Click **Hide/Show...**, select the script and click **Hide**. It stays in your library, but the launcher doesn't show it or install it. **Show** brings it back, unticked.
+- **Deleting a script.** Drag it onto the trash can at the bottom left, or right-click it and choose **Delete**, then click **Burn It!** This deletes it from your library for good and can't be undone. Its files come out of Moho at the next Launch Moho.
 - **Not ticked, but still in Moho?** If a script you haven't ticked is in Moho's scripts folder and the launcher didn't put it there, Launch Moho asks what to do: **Move out** (into a Scripts To Delete folder; nothing is deleted), **Adopt** (ticks it, and the launcher looks after it from then on) or **Keep** (leaves it, and doesn't ask again).
 - **A different version already in Moho?** If Moho's scripts folder has a copy the launcher didn't put there, and your library has a different version, the launcher asks once: use the library's version (your copy is backed up first), or keep yours. If you keep yours, it asks again only when the library version changes.
 - **Your own scripts are safe.** By itself, the launcher only ever removes files it put there. Anything else moves only if you click **Move out**.
