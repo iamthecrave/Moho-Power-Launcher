@@ -12,6 +12,7 @@
 #  PolyForm Noncommercial License 1.0.0 - see LICENSE
 # ==========================================================================
 
+$ScriptClock = [Diagnostics.Stopwatch]::StartNew()    # for the timings in the log
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName Microsoft.VisualBasic          # for InputBox and AppActivate
@@ -22,7 +23,7 @@ Add-Type -AssemblyName Microsoft.VisualBasic          # for InputBox and AppActi
 $script:TickListType = $null
 try {
     if (-not ('CheesoidMPL.TickList' -as [type])) {
-        Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -Language CSharp -TypeDefinition @'
+        $source = @'
 using System.Drawing;
 using System.Windows.Forms;
 namespace CheesoidMPL {
@@ -38,6 +39,21 @@ namespace CheesoidMPL {
     }
 }
 '@
+        # building it takes a moment, so the built copy is kept and used again (safe to delete)
+        $mark = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($source))).Replace('-', '').Substring(0, 12)
+        $keepIn = Join-Path $env:LOCALAPPDATA 'Moho Power Launcher'
+        $built = Join-Path $keepIn "ticklist-$mark.dll"
+        $need = @('System.Windows.Forms', 'System.Drawing')
+        try {
+            if (-not (Test-Path -LiteralPath $built)) {
+                if (-not (Test-Path -LiteralPath $keepIn)) { New-Item -ItemType Directory -Path $keepIn -Force | Out-Null }
+                $new = Join-Path $keepIn "ticklist-$PID.dll"
+                Add-Type -ReferencedAssemblies $need -Language CSharp -TypeDefinition $source -OutputAssembly $new -ErrorAction Stop
+                Move-Item -LiteralPath $new -Destination $built -ErrorAction Stop
+            }
+            Add-Type -Path $built -ErrorAction Stop
+        } catch {}
+        if (-not ('CheesoidMPL.TickList' -as [type])) { Add-Type -ReferencedAssemblies $need -Language CSharp -TypeDefinition $source }
     }
     $script:TickListType = 'CheesoidMPL.TickList'
 } catch { $script:TickListType = $null }
@@ -432,9 +448,14 @@ $PreviouslyTicked = @($S.Selected)
 $TickState = @{}
 foreach ($item in $Items) { if ($PreviouslyTicked -contains $item.Key) { $TickState[$item.Key] = $true } }
 
-# Text to search for each script (see MPL-SearchIndex)
-$SearchIndex = @{}
-try { $SearchIndex = MPL-SearchIndex $S $Items } catch { MPL-Log ("Search index: " + $_.Exception.Message) }
+# Text to search for each script (see MPL-SearchIndex). Built just after the window appears, or
+# sooner if a search needs it, so the window doesn't wait for it.
+$script:SearchIndex = $null
+function Build-SearchIndex {
+    if ($null -ne $script:SearchIndex) { return }
+    $script:SearchIndex = @{}
+    try { $script:SearchIndex = MPL-SearchIndex $S $Items } catch { MPL-Log ("Search index: " + $_.Exception.Message) }
+}
 $script:Configs = $S.Configurations
 $script:LastConfig = [string]$S.LastConfiguration
 
@@ -849,6 +870,7 @@ function Set-TickedKeys($keys) {
 function Show-Search {
     $search = MPL-ParseSearch $searchBox.Text
     $searching = ($search.Want.Count + $search.Not.Count) -gt 0
+    if ($searching) { Build-SearchIndex }
     $State.Filling = $true
     $shown = 0; $hiddenTicked = 0
     foreach ($title in $PanelOrder) {
@@ -856,7 +878,8 @@ function Show-Search {
         $list = $panel.List
         $visible = @()
         foreach ($item in $panel.All) {
-            $text = $SearchIndex[$item.Key]
+            $text = ''
+            if ($searching) { $text = $script:SearchIndex[$item.Key] }
             if (-not $text) { $text = ([string]$item.Name).ToLower() }
             if (-not $searching -or (MPL-SearchMatch $text $search)) {
                 # "Show ticked only" filters when it's switched on (or the lists refill), as in Sort toolbar:
@@ -1187,7 +1210,21 @@ if ($global:MPLLaunchNow) {
     $global:MPLLaunchNow = $false
     $result = 'OK'
 } else {
+    $indexTimer = New-Object System.Windows.Forms.Timer
+    $indexTimer.Interval = 200
+    $indexTimer.Add_Tick({ $indexTimer.Stop(); Build-SearchIndex })
+    $form.Add_Shown({
+        if (-not $global:MPLOpenTimed) {              # once: not when the launcher reopens itself
+            $global:MPLOpenTimed = $true
+            try {
+                $total = ((Get-Date) - (Get-Process -Id $PID).StartTime).TotalSeconds
+                MPL-Log ("Timing: window open after {0:0.0} s ({1:0.0} s of that was Windows PowerShell starting)" -f $total, ($total - $ScriptClock.Elapsed.TotalSeconds))
+            } catch {}
+        }
+        $indexTimer.Start()
+    })
     $result = $form.ShowDialog()
+    $indexTimer.Dispose()
 }
 
 if ($result -eq 'Retry') {
@@ -1212,6 +1249,7 @@ if ($result -ne 'OK') { exit 0 }
 
 # ---------- Launch Moho ----------
 
+$LaunchClock = [Diagnostics.Stopwatch]::StartNew()
 $script:LastConfig = ''
 if ($configList.SelectedIndex -ge 0) { $script:LastConfig = [string]$configList.SelectedItem }
 $chosen = @(Get-TickedItems)                      # hidden by a search or not
@@ -1246,6 +1284,7 @@ try {
     # #14: not ticked, but Moho would load them anyway. Ask before changing anything.
     $strays = @(MPL-FindUnticked $S $AllItems $chosen)
     if ($strays.Count -gt 0) {
+        $LaunchClock.Stop()                       # not counting the time you take to answer
         $picked = Show-UntickedDialog $strays
         if ($picked.Keep.Count -gt 0) { MPL-KeepUnticked $S $picked.Keep }
         if ($picked.Move.Count -gt 0) { [void](MPL-MoveOut $S @($picked.Move | ForEach-Object { $_.Scripts })) }
@@ -1257,7 +1296,10 @@ try {
             Save-Choices @($chosen | ForEach-Object { $_.Key })
         }
     }
+    $LaunchClock.Start()
+    $checked = $LaunchClock.Elapsed.TotalSeconds
     [void](MPL-Apply $S $chosen)
+    $applied = $LaunchClock.Elapsed.TotalSeconds
     if ($script:MPLConflicts.Count -gt 0) {
         # #10: the library has different versions of scripts already in Moho. Ask once.
         $names = @($script:MPLConflicts | ForEach-Object { "  " + (Split-Path -Leaf $_.Rel) + "   (" + $_.Package + ")" } | Select-Object -First 12)
@@ -1270,7 +1312,9 @@ try {
         else { MPL-KeepMine $S $script:MPLConflicts.ToArray() }
         $script:MPLConflicts.Clear()
     }
+    $toolbarFrom = $LaunchClock.Elapsed.TotalSeconds
     MPL-Log (MPL-ToolbarApply $S)
+    MPL-Log ("Timing: launch checks {0:0.0} s, scripts {1:0.0} s, toolbar {2:0.0} s" -f $checked, ($applied - $checked), ($LaunchClock.Elapsed.TotalSeconds - $toolbarFrom))
 } catch {
     MPL-Log ("ERROR: " + $_.Exception.Message)
     MPL-SaveLog
