@@ -609,14 +609,14 @@ $ColumnWidth = 230
 $BoxHeight   = 560
 $TopBarHeight = 60   # room for the three framed groups in the top bar
 
-$form = New-Object System.Windows.Forms.Form
+$form = [System.Windows.Forms.Form]::new()
 $form.Text = "$($MPL.Name)  $($MPL.Version)"
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $formWidth = 12 + $FixedColumns.Count * ($ColumnWidth + 8)
-$form.ClientSize = New-Object System.Drawing.Size($formWidth, ($BoxHeight + 70 + $TopBarHeight))
-$form.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
+$form.ClientSize = [System.Drawing.Size]::new($formWidth, ($BoxHeight + 70 + $TopBarHeight))
+$form.Font = [System.Drawing.Font]::new('Segoe UI', 9.5)
 if ($Icon) { $form.Icon = $Icon }
 
 $State = @{ Busy = $false; Filling = $false; TickedOnly = $false }   # Busy: a whole column is being ticked at once; Filling: a search is refilling the lists; TickedOnly: the "Show ticked only" box
@@ -708,7 +708,7 @@ function Enable-Moving($list) {
     })
 
     # Right-click > Move to
-    $menu = New-Object System.Windows.Forms.ContextMenuStrip
+    $menu = [System.Windows.Forms.ContextMenuStrip]::new()
     $menu.Tag = $list
     $list.ContextMenuStrip = $menu
     $menu.Add_Opening({
@@ -748,42 +748,67 @@ function Enable-Moving($list) {
 
 # ---------- one framed box: the column's tick box as its title, a list of scripts, All / None ----------
 
+# What a box does when clicked. The same few pieces serve every box: each control's Tag says which.
+$TickAll   = { param($sender, $e) $l = $Panels[$sender.Tag].List; for ($i = 0; $i -lt $l.Items.Count; $i++) { $l.SetItemChecked($i, $true) } }
+$UntickAll = { param($sender, $e) $l = $Panels[$sender.Tag].List; for ($i = 0; $i -lt $l.Items.Count; $i++) { $l.SetItemChecked($i, $false) } }
+$TickByTitle = {
+    param($sender, $e)
+    $l = $Panels[$sender.Tag].List
+    $State.Busy = $true
+    for ($i = 0; $i -lt $l.Items.Count; $i++) { $l.SetItemChecked($i, $sender.Checked) }
+    $State.Busy = $false
+}
+# Keep the tick of every script, so a search can hide it without losing it
+$KeepTick = {
+    param($sender, $e)
+    if ($State.Filling) { return }
+    $item = $Panels[$sender.Tag.Title].Items[$e.Index]
+    if ($e.NewValue -eq 'Checked') { $TickState[$item.Key] = $true } else { $TickState.Remove($item.Key) }
+}
+$UpdateTitle = {
+    param($sender, $e)
+    if ($State.Busy -or $State.Filling) { return }          # Show-Search sets the title itself
+    $tickedAfter = $sender.CheckedItems.Count
+    if ($e.NewValue -eq 'Checked') { $tickedAfter++ } else { $tickedAfter-- }
+    $Panels[$sender.Tag.Title].Header.Checked = ($tickedAfter -eq $sender.Items.Count)
+}
+
 function Add-Panel([string]$title, $items, [int]$left, [int]$top, [int]$height, [string]$column) {
-    $State = $script:State                     # captured by the closures below
-
-    $frame = New-Object System.Windows.Forms.GroupBox
+    $frame = [System.Windows.Forms.GroupBox]::new()
     $frame.Text = ''
-    $frame.Location = New-Object System.Drawing.Point($left, $top)
-    $frame.Size = New-Object System.Drawing.Size($ColumnWidth, $height)
+    $frame.Location = [System.Drawing.Point]::new($left, $top)
+    $frame.Size = [System.Drawing.Size]::new($ColumnWidth, $height)
 
-    $header = New-Object System.Windows.Forms.CheckBox
+    $header = [System.Windows.Forms.CheckBox]::new()
     $header.Text = $title
     $header.AutoSize = $true
-    $header.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+    $header.Font = [System.Drawing.Font]::new('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
     $header.BackColor = [System.Drawing.SystemColors]::Control
-    $header.Location = New-Object System.Drawing.Point(8, 0)
+    $header.Location = [System.Drawing.Point]::new(8, 0)
 
     $list = $null
     if ($script:TickListType) { try { $list = New-Object $script:TickListType } catch { $list = $null } }
     if (-not $list) { $list = New-Object System.Windows.Forms.CheckedListBox }
     $list.CheckOnClick = $true
     $list.IntegralHeight = $false
-    $list.Location = New-Object System.Drawing.Point(8, 28)
-    $list.Size = New-Object System.Drawing.Size(($ColumnWidth - 16), ($height - 74))
-    foreach ($item in $items) { [void]$list.Items.Add($item.Name, ($PreviouslyTicked -contains $item.Key)) }
+    $list.Location = [System.Drawing.Point]::new(8, 28)
+    $list.Size = [System.Drawing.Size]::new(($ColumnWidth - 16), ($height - 74))
+    foreach ($item in $items) { [void]$list.Items.Add($item.Name, [bool]$TickState[$item.Key]) }
     $list.Tag = @{ Title = $title; Column = $column }
 
-    $all = New-Object System.Windows.Forms.Button
+    $all = [System.Windows.Forms.Button]::new()
     $all.Text = 'All'
-    $all.Location = New-Object System.Drawing.Point(8, ($height - 40))
-    $all.Size = New-Object System.Drawing.Size(70, 28)
-    $all.Add_Click({ for ($i = 0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i, $true) } }.GetNewClosure())
+    $all.Location = [System.Drawing.Point]::new(8, ($height - 40))
+    $all.Size = [System.Drawing.Size]::new(70, 28)
+    $all.Tag = $title
+    $all.Add_Click($TickAll)
 
-    $none = New-Object System.Windows.Forms.Button
+    $none = [System.Windows.Forms.Button]::new()
     $none.Text = 'None'
-    $none.Location = New-Object System.Drawing.Point(84, ($height - 40))
-    $none.Size = New-Object System.Drawing.Size(70, 28)
-    $none.Add_Click({ for ($i = 0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i, $false) } }.GetNewClosure())
+    $none.Location = [System.Drawing.Point]::new(84, ($height - 40))
+    $none.Size = [System.Drawing.Size]::new(70, 28)
+    $none.Tag = $title
+    $none.Add_Click($UntickAll)
 
     $frame.Controls.AddRange(@($header, $list, $all, $none))
     $header.BringToFront()
@@ -792,40 +817,30 @@ function Add-Panel([string]$title, $items, [int]$left, [int]$top, [int]$height, 
     $script:PanelOrder += $title
     Enable-Moving $list
 
-    # Keep the tick of every script, so a search can hide it without losing it
-    $list.Add_ItemCheck({
-        param($sender, $e)
-        if ($State.Filling) { return }
-        $item = $Panels[$sender.Tag.Title].Items[$e.Index]
-        if ($e.NewValue -eq 'Checked') { $TickState[$item.Key] = $true } else { $TickState.Remove($item.Key) }
-    })
-
+    $list.Add_ItemCheck($KeepTick)
     # the title box is ticked when every script in the box is
     $header.Checked = ($list.Items.Count -gt 0 -and $list.CheckedItems.Count -eq $list.Items.Count)
-    $header.Add_Click({
-        $State.Busy = $true
-        for ($i = 0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i, $header.Checked) }
-        $State.Busy = $false
-    }.GetNewClosure())
-    $list.Add_ItemCheck({
-        param($sender, $e)
-        if ($State.Busy) { return }
-        $tickedAfter = $list.CheckedItems.Count
-        if ($e.NewValue -eq 'Checked') { $tickedAfter++ } else { $tickedAfter-- }
-        $header.Checked = ($tickedAfter -eq $list.Items.Count)
-    }.GetNewClosure())
+    $header.Tag = $title
+    $header.Add_Click($TickByTitle)
+    $list.Add_ItemCheck($UpdateTitle)
 }
 
 # Lay out the columns: the five fixed ones across the top; each of yours under one of them
 $x = 12
 $top = 10 + $TopBarHeight
 $gap = 8
+$byColumn = @{}                                    # each script goes in the one column it shows in
+foreach ($item in ($Items | Sort-Object Name)) {
+    $shownIn = Get-ShownColumn $item
+    if (-not $byColumn.ContainsKey($shownIn)) { $byColumn[$shownIn] = New-Object System.Collections.Generic.List[object] }
+    $byColumn[$shownIn].Add($item)
+}
 for ($i = 0; $i -lt $FixedColumns.Count; $i++) {
     $column = $FixedColumns[$i]
-    $inColumn = @($Items | Where-Object { (Get-ShownColumn $_) -eq $column } | Sort-Object Name)
+    $inColumn = @($byColumn[$column] | Where-Object { $_ })
     if ($i -lt $MyColumns.Count) {
         $mine = $MyColumns[$i]
-        $inMine = @($Items | Where-Object { $_.Group -eq $mine } | Sort-Object Name)
+        $inMine = @($byColumn[$mine] | Where-Object { $_ })
         $upper = [int](($BoxHeight - $gap) * 0.55)
         Add-Panel $column $inColumn $x $top $upper $column
         Add-Panel $mine $inMine $x ($top + $upper + $gap) ($BoxHeight - $upper - $gap) $mine
@@ -835,15 +850,17 @@ for ($i = 0; $i -lt $FixedColumns.Count; $i++) {
     $x += $ColumnWidth + 8
 }
 
+MPL-Lap 'columns'
+
 if ($Items.Count -eq 0) {
-    $empty = New-Object System.Windows.Forms.Label
+    $empty = [System.Windows.Forms.Label]::new()
     $empty.Text = "Your script library is empty.`n`nClick  Install script...  (top right) to add a script you downloaded, or one you already installed with Moho's own Scripts > Install Script."
     if ($AllItems.Count -gt 0) { $empty.Text = "All your scripts are hidden.`n`nClick  Hide  (top right) to show them again." }
-    $empty.Font = New-Object System.Drawing.Font('Segoe UI', 11)
+    $empty.Font = [System.Drawing.Font]::new('Segoe UI', 11)
     $empty.TextAlign = 'MiddleCenter'
     $empty.BackColor = [System.Drawing.SystemColors]::Control
-    $empty.Location = New-Object System.Drawing.Point(40, ($top + 180))
-    $empty.Size = New-Object System.Drawing.Size(($form.ClientSize.Width - 80), 120)
+    $empty.Location = [System.Drawing.Point]::new(40, ($top + 180))
+    $empty.Size = [System.Drawing.Size]::new(($form.ClientSize.Width - 80), 120)
     $form.Controls.Add($empty)
     $empty.BringToFront()
 }
@@ -925,20 +942,20 @@ function Show-Search {
 # ---------- top bar: configurations, Settings..., Sort toolbar..., Install script... ----------
 
 function New-Button([string]$text, [int]$width, [int]$left, [int]$top, [int]$height = 30) {
-    $b = New-Object System.Windows.Forms.Button
+    $b = [System.Windows.Forms.Button]::new()
     $b.Text = $text
-    $b.Size = New-Object System.Drawing.Size($width, $height)
-    $b.Location = New-Object System.Drawing.Point($left, $top)
+    $b.Size = [System.Drawing.Size]::new($width, $height)
+    $b.Location = [System.Drawing.Point]::new($left, $top)
     return $b
 }
 
 # The top bar is three framed groups, drawn like the column boxes below:
 # saved sets | finding and arranging | the two tools that open their own windows.
 function New-TopGroup([int]$left, [int]$width) {
-    $g = New-Object System.Windows.Forms.GroupBox
+    $g = [System.Windows.Forms.GroupBox]::new()
     $g.Text = ''
-    $g.Location = New-Object System.Drawing.Point($left, 2)
-    $g.Size = New-Object System.Drawing.Size($width, 54)
+    $g.Location = [System.Drawing.Point]::new($left, 2)
+    $g.Size = [System.Drawing.Size]::new($width, 54)
     $form.Controls.Add($g)
     return $g
 }
@@ -955,35 +972,35 @@ $groupConfig = New-TopGroup 8 434
 $groupFind   = New-TopGroup 448 422
 $groupTools  = New-TopGroup 876 ($W - 884)
 
-$configLabel = New-Object System.Windows.Forms.Label
+$configLabel = [System.Windows.Forms.Label]::new()
 $configLabel.Text = 'Configuration:'
 $configLabel.AutoSize = $true
-$configLabel.Location = New-Object System.Drawing.Point(8, 22)
+$configLabel.Location = [System.Drawing.Point]::new(8, 22)
 
-$configList = New-Object System.Windows.Forms.ComboBox
+$configList = [System.Windows.Forms.ComboBox]::new()
 $configList.DropDownStyle = 'DropDownList'
-$configList.Location = New-Object System.Drawing.Point(101, 18)
-$configList.Size = New-Object System.Drawing.Size(160, 28)
+$configList.Location = [System.Drawing.Point]::new(101, 18)
+$configList.Size = [System.Drawing.Size]::new(160, 28)
 
 $saveConfig   = New-Button 'Save as...' 90 267 16
 $deleteConfig = New-Button 'Delete'     64 362 16
 $groupConfig.Controls.AddRange(@($configLabel, $configList, $saveConfig, $deleteConfig))
 
 # Search box (Ctrl+F). Enter and Esc stay in the box: Enter must not launch Moho, Esc clears it.
-$searchLabel = New-Object System.Windows.Forms.Label
+$searchLabel = [System.Windows.Forms.Label]::new()
 $searchLabel.Text = 'Search:'
 $searchLabel.AutoSize = $true
-$searchLabel.Location = New-Object System.Drawing.Point(8, 22)
-$searchBox = New-Object System.Windows.Forms.TextBox
-$searchBox.Location = New-Object System.Drawing.Point(62, 18)
-$searchBox.Size = New-Object System.Drawing.Size(130, 28)
+$searchLabel.Location = [System.Drawing.Point]::new(8, 22)
+$searchBox = [System.Windows.Forms.TextBox]::new()
+$searchBox.Location = [System.Drawing.Point]::new(62, 18)
+$searchBox.Size = [System.Drawing.Size]::new(130, 28)
 $clearSearch = New-Button ([string][char]0x00D7) 26 194 17 26
 $clearSearch.Enabled = $false
 $groupFind.Controls.AddRange(@($searchLabel, $searchBox, $clearSearch))
-$tips = New-Object System.Windows.Forms.ToolTip
+$tips = [System.Windows.Forms.ToolTip]::new()
 $tips.SetToolTip($searchBox, "Show only the scripts that match`n•  Looks in names, columns, file names, toolbar groups and Moho's descriptions`n•  Hidden scripts keep their ticks")
 
-$searchTimer = New-Object System.Windows.Forms.Timer
+$searchTimer = [System.Windows.Forms.Timer]::new()
 $searchTimer.Interval = 150                       # wait for a pause in typing
 $searchTimer.Add_Tick({ $searchTimer.Stop(); Show-Search })
 $searchBox.Add_TextChanged({ $searchTimer.Stop(); $searchTimer.Start() })
@@ -1094,20 +1111,20 @@ $deleteConfig.Add_Click({
 # ---------- bottom row: library path, Everything, None, Launch Moho, Cancel ----------
 
 $y = $BoxHeight + 25 + $TopBarHeight
-$libraryLabel = New-Object System.Windows.Forms.Label
+$libraryLabel = [System.Windows.Forms.Label]::new()
 $libraryLabel.Text = ''
 $libraryLabel.AutoEllipsis = $true
 $libraryLabel.ForeColor = [System.Drawing.SystemColors]::GrayText
-$libraryLabel.Location = New-Object System.Drawing.Point(58, ($y + 8))
-$libraryLabel.Size = New-Object System.Drawing.Size(($W - 738), 22)     # empty unless a search is on (then its count)
+$libraryLabel.Location = [System.Drawing.Point]::new(58, ($y + 8))
+$libraryLabel.Size = [System.Drawing.Size]::new(($W - 738), 22)     # empty unless a search is on (then its count)
 
 # Trash can: drag a script onto it to delete it from the library (asks first: Burn It! / Cancel)
-$trash = New-Object System.Windows.Forms.Label
+$trash = [System.Windows.Forms.Label]::new()
 $trash.Text = ''
 $trash.BorderStyle = 'FixedSingle'
 $trash.AllowDrop = $true
 $trash.Location = New-Object System.Drawing.Point(14, $y)               # far left of the bottom row
-$trash.Size = New-Object System.Drawing.Size(36, 32)
+$trash.Size = [System.Drawing.Size]::new(36, 32)
 $trash.ForeColor = [System.Drawing.SystemColors]::GrayText
 $TrashIdle = [System.Drawing.SystemColors]::Control
 $TrashHot  = [System.Drawing.Color]::FromArgb(250, 190, 190)
@@ -1129,7 +1146,7 @@ try {                                                     # a drawn bin, so no p
 $tips.SetToolTip($trash, "Delete a script for good`n•  Drag it here from its column`n•  Asks first")
 
 $PendingDelete = @{ Item = $null }
-$deleteTimer = New-Object System.Windows.Forms.Timer     # ask after the drag has finished, not during it
+$deleteTimer = [System.Windows.Forms.Timer]::new()     # ask after the drag has finished, not during it
 $deleteTimer.Interval = 60
 $deleteTimer.Add_Tick({
     $deleteTimer.Stop()
@@ -1168,17 +1185,17 @@ function Request-Delete($item) {
     Close-For 'refresh'                                   # redraw the columns without it
 }
 
-$tickedOnly = New-Object System.Windows.Forms.CheckBox
+$tickedOnly = [System.Windows.Forms.CheckBox]::new()
 $tickedOnly.Text = 'Show ticked only'
 $tickedOnly.AutoSize = $true
-$tickedOnly.Location = New-Object System.Drawing.Point(($W - 664), ($y + 7))
+$tickedOnly.Location = [System.Drawing.Point]::new(($W - 664), ($y + 7))
 $tickedOnly.Add_CheckedChanged({ $State.TickedOnly = $tickedOnly.Checked; Show-Search })
 
 $everything = New-Button 'Everything'  100 ($W - 530) $y 32
 $nothing    = New-Button 'None'        100 ($W - 424) $y 32
 $launch     = New-Button 'Launch Moho' 140 ($W - 296) $y 32
 $cancel     = New-Button 'Cancel'      130 ($W - 146) $y 32
-$launch.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+$launch.Font = [System.Drawing.Font]::new('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
 $launch.DialogResult = 'OK'
 Set-Tint $launch @(250, 204, 214)   # reddish pink: the one that starts Moho
 $cancel.DialogResult = 'Cancel'
@@ -1202,8 +1219,7 @@ $tips.SetToolTip($cancel,      "Close without starting Moho; changed ticks aren'
 $form.AcceptButton = $launch
 $form.CancelButton = $cancel
 Refresh-ConfigList $script:LastConfig
-if ($global:MPLSearch) { $searchBox.Text = $global:MPLSearch; $searchTimer.Stop() }   # kept when the launcher reopens
-Show-Search
+if ($global:MPLSearch) { $searchBox.Text = $global:MPLSearch; $searchTimer.Stop(); Show-Search }   # kept when the launcher reopens
 
 
 # ==========================================================================
@@ -1215,8 +1231,8 @@ if ($global:MPLLaunchNow) {
     $global:MPLLaunchNow = $false
     $result = 'OK'
 } else {
-    MPL-Lap 'building the window'
-    $afterTimer = New-Object System.Windows.Forms.Timer
+    MPL-Lap 'rest of the window'
+    $afterTimer = [System.Windows.Forms.Timer]::new()
     $afterTimer.Interval = 200
     $afterTimer.Add_Tick({
         $afterTimer.Stop()

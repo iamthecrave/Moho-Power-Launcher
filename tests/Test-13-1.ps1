@@ -63,10 +63,10 @@ Check 'a deleted file comes back' ((In-Moho 'ScriptResources/two/p5.png') -eq 'p
 Write-Host '== stopping half way'
 [void](Launch @('one'))
 Check 'unticked: all of it is gone' ($null -eq (In-Moho 'tool/two.lua') -and -not (Test-Path (Join-Path $Scripts 'ScriptResources')))
-$realSave = ${function:MPL-SaveRecord}; $realJournal = ${function:MPL-JournalAdd}; $script:n = 0
-function MPL-JournalAdd($entry) { & $realJournal $entry; if (++$script:n -eq 50) { throw 'crash' } }
+$realCopy = ${function:MPL-CopyMany}
+function MPL-CopyMany([string[]]$from, [string[]]$to, $entries) { [void](& $realCopy $from[0..49] $to[0..49] $entries[0..49]); throw 'crash' }
 try { [void](Launch @('one', 'two')) } catch {}
-Set-Item function:MPL-JournalAdd $realJournal
+Set-Item function:MPL-CopyMany $realCopy
 $there = @(Get-ChildItem $Scripts -Recurse -File).Count
 Check 'the crash left some files in Moho' ($there -eq 51)
 Check 'and notes about them' (Test-Path -LiteralPath $MPL.Journal)
@@ -79,6 +79,21 @@ Check "another folder's notes are ignored" ((MPL-LoadRecord).Files.Count -eq 1)
 Remove-Item -LiteralPath $MPL.Journal
 [IO.File]::WriteAllText($MPL.HashCache, "rubbish`tx`r`n`0`0")
 Check 'a damaged fingerprint file does no harm' ((Launch @('one')) -like '*1 already in place, 0 removed*')
+
+Write-Host '== many at once, and one at a time'
+Check 'the quick way is available here' (MPL-ManyReady)
+$quick = Launch @('one', 'two'); $files = @(Get-ChildItem $Scripts -Recurse -File | ForEach-Object { $_.Name + [IO.File]::ReadAllText($_.FullName) } | Sort-Object) -join '|'
+[void](Launch @('one')); $script:MPLManyReady = $false
+$slow = Launch @('one', 'two'); $same = @(Get-ChildItem $Scripts -Recurse -File | ForEach-Object { $_.Name + [IO.File]::ReadAllText($_.FullName) } | Sort-Object) -join '|'
+Check 'both ways give the same summary' ($quick -eq $slow)
+Check 'and the same files' ($files -ceq $same)
+Check 'and know them next time' ((Launch @('one', 'two')) -like 'Scripts: 0 added, 302 already in place, 0 removed*')
+$script:MPLManyReady = $null
+$t = Join-Path $Root 'there.txt'; Put $t 'keep me'; $script:MPLManyReady = $null; [void](MPL-ManyReady)
+$r = MPL-CopyMany @(1..6 | ForEach-Object { $a }) @(@($t) + @(2..6 | ForEach-Object { Join-Path $Root "c$_.txt" })) @(1..6 | ForEach-Object { @{ Rel = "c$_"; Hash = 'x'; Package = 'p'; Key = 'k' } })
+Check 'never copies over a file' ($r[0] -and [IO.File]::ReadAllText($t) -eq 'keep me' -and -not $r[1])
+Remove-Item -LiteralPath $MPL.Journal -ErrorAction SilentlyContinue
+[void](Launch @('one'))
 
 Write-Host '== toolbar'
 $S = Load; $S.AutoGroups = @{ 'one' = 'AI' }

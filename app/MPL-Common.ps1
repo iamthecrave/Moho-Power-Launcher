@@ -17,7 +17,7 @@
 # ---------- names and places ----------
 $MPL = @{}
 $MPL.Name      = 'Moho Power Launcher'
-$MPL.Version   = '1.3.1c'
+$MPL.Version   = '1.3.1d'
 $MPL.MutexName = 'Local\MohoPowerLauncher.Running'   # held while a launcher window is open
 
 $MPL.AppDir   = $PSScriptRoot
@@ -250,12 +250,8 @@ function MPL-RememberHash([string]$path, [string]$hash) {
 function MPL-Hash([string]$path, $file = $null) {
     if ($null -eq $script:MPLHashes) { MPL-LoadHashes }
     if ($null -eq $file) { $file = New-Object System.IO.FileInfo $path }
-    $known = ''
-    if ($file.Exists -and $script:MPLHashes.TryGetValue($path, [ref]$known)) {
-        $parts = $known.Split("`t")
-        if ($parts[0] -eq [string]$file.Length -and $parts[1] -eq [string]$file.LastWriteTimeUtc.Ticks -and
-            ([DateTime]::UtcNow - $file.LastWriteTimeUtc).TotalSeconds -ge 2) { return $parts[2] }
-    }
+    $kept = MPL-KnownHash $path $file
+    if ($kept) { return $kept }
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
         $stream = New-Object System.IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]'ReadWrite, Delete'))
@@ -263,6 +259,150 @@ function MPL-Hash([string]$path, $file = $null) {
     } finally { $sha.Dispose() }
     MPL-RememberHash $path $hash
     return $hash
+}
+
+# The fingerprint if it's known without reading the file, or ''
+function MPL-KnownHash([string]$path, $file) {
+    if ($null -eq $script:MPLHashes) { MPL-LoadHashes }
+    $known = ''
+    if ($file.Exists -and $script:MPLHashes.TryGetValue($path, [ref]$known)) {
+        $parts = $known.Split("`t")
+        if ($parts[0] -eq [string]$file.Length -and $parts[1] -eq [string]$file.LastWriteTimeUtc.Ticks -and
+            ([DateTime]::UtcNow - $file.LastWriteTimeUtc).TotalSeconds -ge 2) { return $parts[2] }
+    }
+    return ''
+}
+
+# ---------- many files at once ----------
+#  Windows, antivirus and Dropbox each take a moment over every file. Several files at a time share
+#  that wait, so copying, removing and fingerprinting a big script is much quicker. This small piece
+#  of C# does it. It's built once, kept in this computer's data folder (safe to delete) and used
+#  again. If it can't be built, the launcher does the same things one file at a time.
+
+$script:MPLManyReady = $null
+function MPL-ManyReady {
+    if ($null -ne $script:MPLManyReady) { return $script:MPLManyReady }
+    $script:MPLManyReady = $false
+    $source = @'
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+namespace CheesoidMPL {
+    public static class ManyFiles {
+        static void Each(int count, Action<int> work) {
+            ParallelOptions options = new ParallelOptions();
+            options.MaxDegreeOfParallelism = 8;
+            Parallel.For(0, count, options, work);
+        }
+        // fingerprints, "" where a file couldn't be read
+        public static string[] Hash(string[] paths) {
+            string[] result = new string[paths.Length];
+            Each(paths.Length, delegate(int i) {
+                try {
+                    using (SHA256 sha = SHA256.Create())
+                    using (FileStream file = new FileStream(paths[i], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        result[i] = BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "");
+                } catch (Exception) { result[i] = ""; }
+            });
+            return result;
+        }
+        // Copies each file (never over one that's there) and notes it in the journal straight after.
+        // Returns "" or what went wrong, for each.
+        public static string[] Copy(string[] from, string[] to, string[] notes, string journal) {
+            string[] result = new string[from.Length];
+            object door = new object();
+            using (FileStream file = new FileStream(journal, FileMode.Append, FileAccess.Write, FileShare.Read)) {
+                Each(from.Length, delegate(int i) {
+                    for (int attempt = 1; ; attempt++) {
+                        try {
+                            File.Copy(from[i], to[i], false);
+                            byte[] note = new UTF8Encoding(false).GetBytes(notes[i] + "\r\n");
+                            lock (door) { file.Write(note, 0, note.Length); file.Flush(); }
+                            result[i] = "";
+                            return;
+                        } catch (Exception problem) {
+                            result[i] = problem.Message;
+                            if (attempt >= 3 || File.Exists(to[i])) return;
+                        }
+                        Thread.Sleep(150);
+                    }
+                });
+            }
+            return result;
+        }
+        // true for each file that's gone; tries for up to 3 seconds in case something has it open
+        public static bool[] Remove(string[] paths) {
+            bool[] result = new bool[paths.Length];
+            Each(paths.Length, delegate(int i) {
+                for (int attempt = 1; attempt <= 6; attempt++) {
+                    try {
+                        if (File.Exists(paths[i])) {
+                            if ((File.GetAttributes(paths[i]) & FileAttributes.ReadOnly) != 0) File.SetAttributes(paths[i], FileAttributes.Normal);
+                            File.Delete(paths[i]);
+                        }
+                        result[i] = true;
+                        return;
+                    } catch (Exception) { Thread.Sleep(500); }
+                }
+            });
+            return result;
+        }
+    }
+}
+'@
+    try {
+        if (-not ('CheesoidMPL.ManyFiles' -as [type])) {
+            $mark = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($source))).Replace('-', '').Substring(0, 12)
+            $built = Join-Path $MPL.DataDir "manyfiles-$mark.dll"
+            try {
+                if (-not [IO.File]::Exists($built)) {
+                    MPL-EnsureDataDir
+                    $new = Join-Path $MPL.DataDir "manyfiles-$PID.dll"
+                    Add-Type -Language CSharp -TypeDefinition $source -OutputAssembly $new -ErrorAction Stop
+                    Move-Item -LiteralPath $new -Destination $built -ErrorAction Stop
+                }
+                Add-Type -Path $built -ErrorAction Stop
+            } catch {}
+            if (-not ('CheesoidMPL.ManyFiles' -as [type])) { Add-Type -Language CSharp -TypeDefinition $source -ErrorAction Stop }
+        }
+        $script:MPLManyReady = $true
+    } catch { MPL-Log "Working one file at a time: $($_.Exception.Message)" }
+    return $script:MPLManyReady
+}
+
+# Below this many files it isn't worth it
+$MPL.ManyFrom = 6
+
+# Remove files. Returns, for each, whether it's gone.
+function MPL-RemoveMany([string[]]$paths) {
+    if ($paths.Count -ge $MPL.ManyFrom -and (MPL-ManyReady)) { return [CheesoidMPL.ManyFiles]::Remove($paths) }
+    return [bool[]]@($paths | ForEach-Object { MPL-RemoveWithRetry $_ })
+}
+
+# Copy files that aren't there yet, noting each one in the journal at once, so a crash can't orphan
+# it. Returns '' or the problem, for each.
+function MPL-CopyMany([string[]]$from, [string[]]$to, $entries) {
+    if ($from.Count -ge $MPL.ManyFrom -and (MPL-ManyReady)) {
+        MPL-JournalStart
+        $notes = [string[]]@($entries | ForEach-Object { MPL-JournalLine $_ })
+        return [CheesoidMPL.ManyFiles]::Copy($from, $to, $notes, $MPL.Journal)
+    }
+    $out = @()
+    for ($i = 0; $i -lt $from.Count; $i++) {
+        try {
+            [IO.File]::Copy($from[$i], $to[$i], $false)
+            MPL-JournalAdd $entries[$i]
+            $out += ''
+        } catch {
+            $problem = $_.Exception
+            if ($problem.InnerException) { $problem = $problem.InnerException }
+            $out += $problem.Message
+        }
+    }
+    return [string[]]$out
 }
 
 # ---------- fast folder lists ----------
@@ -715,8 +855,7 @@ function MPL-SaveRecord($r) {
 }
 
 # Writing the whole record after every file is slow, so while files are being copied each one is
-# noted in a small file on this computer instead, and the record is saved every few seconds and at
-# the end. If the launcher stops half way, the next one reads the notes, so no file is orphaned.
+# noted in a small file on this computer instead, and the record is saved at the end. If the launcher stops half way, the next one reads the notes, so no file is orphaned.
 # First line: which record the notes belong to. Then: rel path, fingerprint, package, key.
 # (Removed files need no note: the launcher drops a recorded file that's gone.)
 function MPL-JournalIsOurs {
@@ -726,10 +865,16 @@ function MPL-JournalIsOurs {
     } catch { return $false }
 }
 
-function MPL-JournalAdd($entry) {
+function MPL-JournalStart {
     MPL-EnsureDataDir
     if (-not (MPL-JournalIsOurs)) { [IO.File]::WriteAllText($MPL.Journal, $MPL.Record + "`r`n") }
-    [IO.File]::AppendAllText($MPL.Journal, (@($entry.Rel, $entry.Hash, $entry.Package, $entry.Key) -join "`t") + "`r`n")
+}
+
+function MPL-JournalLine($entry) { return (@($entry.Rel, $entry.Hash, $entry.Package, $entry.Key) -join "`t") }
+
+function MPL-JournalAdd($entry) {
+    MPL-JournalStart
+    [IO.File]::AppendAllText($MPL.Journal, (MPL-JournalLine $entry) + "`r`n")
 }
 
 function MPL-JournalMerge($r) {
@@ -855,7 +1000,7 @@ function MPL-ReadMaster($s) {
 $script:MPLPackageLists = $null            # $null: always look again
 function MPL-PackageFiles($s, $item, [string]$filter = '*') {
     $key = "$($item.Path)|$filter"
-    if ($script:MPLPackageLists -and $script:MPLPackageLists.ContainsKey($key)) { return $script:MPLPackageLists[$key] }
+    if ($null -ne $script:MPLPackageLists -and $script:MPLPackageLists.ContainsKey($key)) { return $script:MPLPackageLists[$key] }
     $list = @(MPL-ListPackage $s $item $filter)
     if ($null -ne $script:MPLPackageLists) { $script:MPLPackageLists[$key] = $list }
     return $list
@@ -911,7 +1056,6 @@ function MPL-Apply($s, $chosenItems) {
     MPL-UseShared $s.ContentFolder
     $rec = MPL-LoadRecord
     $changed = MPL-JournalIsOurs                     # is there anything to save at the end?
-    $lastSave = [Diagnostics.Stopwatch]::StartNew()  # see MPL-JournalAdd
     $script:MPLLibraryItems = $null                  # read the library afresh for this launch
 
     # --- 1. What the chosen packages want in scripts (rel path -> source).
@@ -936,6 +1080,22 @@ function MPL-Apply($s, $chosenItems) {
         }
     }
 
+    # their fingerprints: most are known already; the rest are read together
+    $unread = New-Object System.Collections.Generic.List[object]
+    foreach ($w in $want.Values) {
+        $w.Hash = MPL-KnownHash $w.Src $w.File
+        if (-not $w.Hash) { $unread.Add($w) }
+    }
+    if ($unread.Count -ge $MPL.ManyFrom -and (MPL-ManyReady)) {
+        $hashes = [CheesoidMPL.ManyFiles]::Hash([string[]]@($unread | ForEach-Object { $_.Src }))
+        for ($i = 0; $i -lt $hashes.Count; $i++) {
+            if (-not $hashes[$i]) { continue }
+            $unread[$i].Hash = $hashes[$i]
+            MPL-RememberHash $unread[$i].Src $hashes[$i]
+        }
+    }
+    foreach ($w in $unread) { if (-not $w.Hash) { $w.Hash = MPL-Hash $w.Src } }      # few, or one that failed
+
     MPL-Lap 'listing the ticked scripts'
 
     # --- 2. Take out what the launcher installed before, unless it's wanted again unchanged
@@ -947,9 +1107,11 @@ function MPL-Apply($s, $chosenItems) {
     foreach ($file in (MPL-FilesIn $scriptsBase)) { $inMoho[$file.FullName.Substring($scriptsBase.Length + 1)] = $file }
     MPL-Lap "listing Moho's scripts"
     if (-not $rec.Broken) {
+        $outKeys = New-Object System.Collections.Generic.List[string]
+        $outPaths = New-Object System.Collections.Generic.List[string]
         foreach ($k in @($rec.Files.Keys)) {
             $entry = $rec.Files[$k]
-            $dest = Join-Path $scripts $entry.Rel
+            $dest = [IO.Path]::Combine($scripts, $entry.Rel)
 
             $file = $null
             if (-not $inMoho.TryGetValue($entry.Rel, [ref]$file) -and -not [IO.File]::Exists($dest)) {   # already gone
@@ -973,7 +1135,7 @@ function MPL-Apply($s, $chosenItems) {
                         [void](MPL-BackupLibraryFile $s $libraryCopy 'before-your-edit')
                         Copy-Item -LiteralPath $dest -Destination $libraryCopy -Force -ErrorAction Stop
                         $entry.Hash = $hashNow
-                        if ($want.ContainsKey($k)) { $want[$k].File = $null }       # it just changed: look again
+                        if ($want.ContainsKey($k)) { $want[$k].Hash = $hashNow }    # the library has your edit now
                         MPL-SaveRecord $rec
                         MPL-Note "Saved your changes to $(Split-Path -Leaf $entry.Rel) ($($entry.Package)) in your library."
                     } catch {
@@ -992,17 +1154,24 @@ function MPL-Apply($s, $chosenItems) {
                     continue
                 }
             }
-            if ($want.ContainsKey($k) -and (MPL-Hash $want[$k].Src $want[$k].File) -eq $hashNow) {
+            if ($want.ContainsKey($k) -and $want[$k].Hash -eq $hashNow) {
                 $kept++                                          # wanted again, same version: leave it
                 continue
             }
-            if (MPL-RemoveWithRetry $dest) {
-                $rec.Files.Remove($k)
-                $removed++
-                $changed = $true
-                if ($lastSave.Elapsed.TotalSeconds -gt 5) { MPL-SaveRecord $rec; $lastSave.Restart() }
-            } else {
-                MPL-Warn "Couldn't remove '$($entry.Rel)': it's open in another program. It stays until next launch."
+            $outKeys.Add($k)
+            $outPaths.Add($dest)
+        }
+        if ($outKeys.Count -gt 0) {
+            MPL-Lap 'comparing'
+            $gone = @(MPL-RemoveMany $outPaths.ToArray())
+            for ($i = 0; $i -lt $outKeys.Count; $i++) {
+                if ($gone[$i]) {
+                    $rec.Files.Remove($outKeys[$i])
+                    $removed++
+                    $changed = $true
+                } else {
+                    MPL-Warn "Couldn't remove '$($rec.Files[$outKeys[$i]].Rel)': it's open in another program. It stays until next launch."
+                }
             }
         }
 
@@ -1012,17 +1181,22 @@ function MPL-Apply($s, $chosenItems) {
         }
     }
 
-    MPL-Lap 'comparing and removing'
+    MPL-Lap $(if ($removed) { 'removing' } else { 'comparing' })
 
     # --- 3. Copy in the chosen packages
     $added = 0
     $alreadyYours = 0
     $skipped = 0
+    $foldersThere = @{}
+    $inKeys = New-Object System.Collections.Generic.List[string]
+    $inFrom = New-Object System.Collections.Generic.List[string]
+    $inTo = New-Object System.Collections.Generic.List[string]
+    $inEntries = New-Object System.Collections.Generic.List[object]
     foreach ($k in $want.Keys) {
         if ($rec.Files.ContainsKey($k)) { continue }             # kept in step 2
         $w = $want[$k]
-        $dest = Join-Path $scripts $w.Rel
-        $sourceHash = MPL-Hash $w.Src $w.File
+        $dest = [IO.Path]::Combine($scripts, $w.Rel)
+        $sourceHash = $w.Hash
 
         if ([IO.File]::Exists($dest)) {                          # asked afresh: a file may have been removed above
             # A file the launcher didn't put there. It's yours, so it's left exactly as it is
@@ -1042,30 +1216,37 @@ function MPL-Apply($s, $chosenItems) {
         }
 
         # make the folders, remembering the ones the launcher creates
-        $parts = $w.Rel.Split([char[]]@('\', '/'), [StringSplitOptions]::RemoveEmptyEntries)
-        $relDir = ''
-        for ($i = 0; $i -lt $parts.Count - 1; $i++) {
-            if ($relDir) { $relDir = Join-Path $relDir $parts[$i] } else { $relDir = $parts[$i] }
-            $full = Join-Path $scripts $relDir
-            if (-not (Test-Path -LiteralPath $full)) {
-                New-Item -ItemType Directory -Path $full -Force | Out-Null
-                if (-not $rec.Dirs.Contains($relDir)) { $rec.Dirs.Add($relDir) }
+        $folder = [IO.Path]::GetDirectoryName($w.Rel)
+        if (-not $foldersThere.ContainsKey($folder)) {
+            $relDir = ''
+            foreach ($part in $folder.Split([char[]]@('\', '/'), [StringSplitOptions]::RemoveEmptyEntries)) {
+                if ($relDir) { $relDir = Join-Path $relDir $part } else { $relDir = $part }
+                $full = Join-Path $scripts $relDir
+                if (-not [IO.Directory]::Exists($full)) {
+                    New-Item -ItemType Directory -Path $full -Force | Out-Null
+                    if (-not $rec.Dirs.Contains($relDir)) { $rec.Dirs.Add($relDir) }
+                }
             }
+            $foldersThere[$folder] = $true
         }
-
-        try {
-            Copy-Item -LiteralPath $w.Src -Destination $dest -Force -ErrorAction Stop
-        } catch {
-            MPL-Warn "Couldn't copy '$($w.Rel)' from $($w.Package): $($_.Exception.Message)"
-            $skipped++
-            continue
+        $inKeys.Add($k)
+        $inFrom.Add($w.Src)
+        $inTo.Add($dest)
+        $inEntries.Add(@{ Rel = $w.Rel; Hash = $sourceHash; Package = $w.Package; Key = $w.Key })
+    }
+    if ($inKeys.Count -gt 0) {
+        $problems = @(MPL-CopyMany $inFrom.ToArray() $inTo.ToArray() $inEntries.ToArray())
+        for ($i = 0; $i -lt $inKeys.Count; $i++) {
+            if ($problems[$i]) {
+                MPL-Warn "Couldn't copy '$($inEntries[$i].Rel)' from $($inEntries[$i].Package): $($problems[$i])"
+                $skipped++
+                continue
+            }
+            $rec.Files[$inKeys[$i]] = $inEntries[$i]
+            MPL-RememberHash $inTo[$i] $inEntries[$i].Hash
+            $added++
+            $changed = $true
         }
-        $rec.Files[$k] = @{ Rel = $w.Rel; Hash = $sourceHash; Package = $w.Package; Key = $w.Key }
-        MPL-JournalAdd $rec.Files[$k]                            # noted at once, so a crash can't orphan it
-        MPL-RememberHash $dest $sourceHash
-        $added++
-        $changed = $true
-        if ($lastSave.Elapsed.TotalSeconds -gt 5) { MPL-SaveRecord $rec; $lastSave.Restart() }
     }
     MPL-Lap 'copying'
     if ($changed) { MPL-SaveRecord $rec }
@@ -1306,6 +1487,15 @@ function MPL-WritePackage($s, [string]$packagePath, $files, [string]$column, [st
 # Scripts in Moho's scripts folder (put there by Moho's own Scripts > Install Script, or by hand)
 # that the launcher doesn't know yet: not installed by the launcher, not in the library,
 # and not on the "leave these alone" list.
+# The .lua names in one package. The window's own look at the library is used again at Launch Moho.
+$script:MPLLuaNames = @{}
+function MPL-LuaNames([string]$folder) {
+    if ($null -ne $script:MPLPackageLists -and $script:MPLLuaNames.ContainsKey($folder)) { return $script:MPLLuaNames[$folder] }
+    $names = [string[]]@(foreach ($lua in (MPL-FilesIn $folder '*.lua')) { $lua.BaseName.ToLower() })
+    $script:MPLLuaNames[$folder] = $names
+    return $names
+}
+
 function MPL-FindMohoInstalled($s) {
     $scripts = MPL-ScriptsFolder $s
     $rec = MPL-LoadRecord
@@ -1336,7 +1526,7 @@ function MPL-FindMohoInstalled($s) {
             if ($entry.Name.StartsWith('_') -ne $backups) { continue }
             $inLibrary[(MPL-Key $entry.Name)] = $true
             if ($entry.PSIsContainer) {
-                foreach ($lua in (MPL-FilesIn $entry.FullName '*.lua')) { $inLibrary[$lua.BaseName.ToLower()] = $true }
+                foreach ($name in (MPL-LuaNames $entry.FullName)) { $inLibrary[$name] = $true }
             }
         }
         $found = @($found | Where-Object { -not $inLibrary.ContainsKey($_.Name.ToLower()) })
@@ -1469,8 +1659,17 @@ function MPL-FindUnticked($s, $allItems, $chosen) {
     # --- which library script each of the rest belongs to
     $byRel = @{}
     $byName = @{}
+    $looseNames = @{}
+    foreach ($x in $loose) { $looseNames[$x.File.BaseName.ToLower()] = $true }
     foreach ($item in $allItems) {
         if ($tickedKeys.ContainsKey($item.Key)) { continue }
+        # only a script with one of those names can be the one, so the others needn't be looked into
+        $maybe = $looseNames.ContainsKey($item.Key.ToLower())
+        if (-not $maybe) {
+            $names = if ($item.Loose) { @([IO.Path]::GetFileNameWithoutExtension($item.Path).ToLower()) } else { @(MPL-LuaNames $item.Path) }
+            foreach ($name in $names) { if ($looseNames.ContainsKey($name)) { $maybe = $true; break } }
+        }
+        if (-not $maybe) { continue }
         if (-not $item.Loose -and -not (MPL-PackageRoot $item.Path)) { continue }
         foreach ($f in (MPL-PackageFiles $s $item '*.lua')) {
             $rel = $f.Rel.ToLower()
@@ -1650,7 +1849,7 @@ function MPL-ListGroups([string[]]$lines) {
 
 # 'tool' if the script works on the canvas (it handles mouse clicks), otherwise 'button'
 function MPL-ToolKind([string]$path) {
-    if (Select-String -LiteralPath $path -Pattern 'OnMouseDown' -Quiet) { return 'tool' }
+    if ([IO.File]::ReadAllText($path).IndexOf('OnMouseDown', [StringComparison]::OrdinalIgnoreCase) -ge 0) { return 'tool' }
     return 'button'
 }
 
