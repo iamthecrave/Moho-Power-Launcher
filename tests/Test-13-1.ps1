@@ -88,5 +88,14 @@ $second = MPL-ToolbarApply $S
 Check 'same result twice' ($first -eq $second -and [IO.File]::ReadAllText($list) -ceq $text)
 Check 'not written when nothing changed' ([IO.File]::GetLastWriteTimeUtc($list) -eq $stamp)
 
+Write-Host '== programs that start with Moho'
+Put (Join-Path $Lib "one$sfx/ScriptResources/one/start_with_moho.vbs") "' hello"
+Check 'not before it is installed' (@(MPL-StartersFor $S @(MPL-ReadMaster $S)).Count -eq 0)
+[void](Launch @('one', 'two'))
+$all = @(MPL-ReadMaster $S)
+$start = @(MPL-StartersFor $S $all)
+Check 'found in Moho''s scripts folder' ($start.Count -eq 1 -and $start[0].Path -eq (Join-Path (Join-Path $Scripts 'ScriptResources') 'one/start_with_moho.vbs'))
+Check 'not when its script is unticked' (@(MPL-StartersFor $S @($all | Where-Object { $_.Key -eq 'two' })).Count -eq 0)
+
 Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue
 if ($script:fails) { Write-Host "$script:fails FAILED"; exit 1 } else { Write-Host 'ALL PASS' }

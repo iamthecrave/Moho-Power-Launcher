@@ -1348,6 +1348,7 @@ try {
     $script:MPLClock.Restart()
     MPL-Log (MPL-ToolbarApply $S)
     MPL-Lap 'toolbar'
+    $starters = @(MPL-StartersFor $S $chosen)
     MPL-Log ("Timing: launch {0:0.0} s: {1}" -f $LaunchClock.Elapsed.TotalSeconds, (MPL-Laps))
 } catch {
     MPL-Log ("ERROR: " + $_.Exception.Message)
@@ -1366,4 +1367,17 @@ if ($script:MPLWarnings.Count -gt 0) {
     $answer = MPL-Box ($message + "`n`nStart Moho anyway?") 'Warning' 'YesNo'
     if ($answer -ne 'Yes') { exit 0 }
 }
+# Programs that ticked scripts want started with Moho. Nothing waits for them, and a problem with
+# one must never stop Moho from starting.
+foreach ($starter in $starters) {
+    try {
+        $run = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $env:SystemRoot 'System32\wscript.exe'), ('//nologo //B "' + $starter.Path + '"')
+        $run.UseShellExecute = $false
+        [System.Diagnostics.Process]::Start($run).Dispose()
+        MPL-Log "Started in the background: the helper for '$($starter.Name)'."
+    } catch {
+        MPL-Log "Couldn't start the helper for '$($starter.Name)': $($_.Exception.Message)"
+    }
+}
 Start-Process -FilePath $S.MohoPath
+MPL-SaveLog

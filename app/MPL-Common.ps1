@@ -17,7 +17,7 @@
 # ---------- names and places ----------
 $MPL = @{}
 $MPL.Name      = 'Moho Power Launcher'
-$MPL.Version   = '1.3.1b'
+$MPL.Version   = '1.3.1c'
 $MPL.MutexName = 'Local\MohoPowerLauncher.Running'   # held while a launcher window is open
 
 $MPL.AppDir   = $PSScriptRoot
@@ -1083,6 +1083,23 @@ function MPL-Apply($s, $chosenItems) {
     $summary += '.'
     MPL-Log $summary
     return $summary
+}
+
+# A ticked script can have a small program that should start with Moho: a file called
+# start_with_moho.vbs in its package (Jog Shuttle's helper, for one). Returns the copies in Moho's
+# scripts folder. Starting it here, in the background, spares Moho a freeze later on.
+$MPL.StartName = 'start_with_moho.vbs'
+function MPL-StartersFor($s, $chosenItems) {
+    $scripts = MPL-ScriptsFolder $s
+    $out = @()
+    foreach ($item in $chosenItems) {
+        foreach ($f in (MPL-PackageFiles $s $item)) {
+            if ((Split-Path -Leaf $f.Rel) -ne $MPL.StartName) { continue }
+            $path = Join-Path $scripts $f.Rel
+            if ([IO.File]::Exists($path)) { $out += [pscustomobject]@{ Name = $item.Name; Path = $path } }
+        }
+    }
+    return $out
 }
 
 # #10: files in Moho's scripts folder the launcher didn't install (or stopped looking after)
