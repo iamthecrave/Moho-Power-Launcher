@@ -17,7 +17,7 @@
 # ---------- names and places ----------
 $MPL = @{}
 $MPL.Name      = 'Moho Power Launcher'
-$MPL.Version   = '1.3.1a'
+$MPL.Version   = '1.3.1b'
 $MPL.MutexName = 'Local\MohoPowerLauncher.Running'   # held while a launcher window is open
 
 $MPL.AppDir   = $PSScriptRoot
@@ -68,6 +68,19 @@ $script:MPLNotes    = New-Object System.Collections.Generic.List[string]   # goo
 
 function MPL-Log([string]$message) {
     $script:MPLLog.Add(("{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $message))
+}
+
+# How long each step took, for the log:  MPL-Lap 'library'  after each step, then MPL-Laps at the end
+$script:MPLLaps  = New-Object System.Collections.Generic.List[string]
+$script:MPLClock = [Diagnostics.Stopwatch]::StartNew()
+function MPL-Lap([string]$name) {
+    $script:MPLLaps.Add(("{0} {1:0.0}" -f $name, $script:MPLClock.Elapsed.TotalSeconds))
+    $script:MPLClock.Restart()
+}
+function MPL-Laps {
+    $text = $script:MPLLaps -join ', '
+    $script:MPLLaps.Clear(); $script:MPLClock.Restart()
+    return $text
 }
 
 # A note is logged and shown once before Moho starts (nothing to decide)
@@ -138,14 +151,16 @@ function MPL-SameFolder([string]$a, [string]$b) {
 
 # Text files the launcher writes are UTF-8 without a BOM
 function MPL-WriteText([string]$path, [string]$text) {
+    # already says exactly that: leave it, so Dropbox has nothing to sync
+    try { if ([IO.File]::Exists($path) -and [IO.File]::ReadAllText($path) -ceq $text) { return } } catch {}
     # a few tries: Dropbox can hold a file for a moment while it syncs
     for ($attempt = 1; ; $attempt++) {
         try {
             [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
             return
         } catch [System.IO.IOException] {
-            if ($attempt -ge 10) { throw }
-            Start-Sleep -Milliseconds 500
+            if ($attempt -ge 50) { throw }
+            Start-Sleep -Milliseconds 100
         }
     }
 }
@@ -230,10 +245,11 @@ function MPL-RememberHash([string]$path, [string]$hash) {
     $script:MPLHashesChanged = $true
 }
 
-# A file's fingerprint (SHA256)
-function MPL-Hash([string]$path) {
+# A file's fingerprint (SHA256). $file: its FileInfo if a folder list just gave one, which saves
+# asking Windows about the file again
+function MPL-Hash([string]$path, $file = $null) {
     if ($null -eq $script:MPLHashes) { MPL-LoadHashes }
-    $file = New-Object System.IO.FileInfo $path
+    if ($null -eq $file) { $file = New-Object System.IO.FileInfo $path }
     $known = ''
     if ($file.Exists -and $script:MPLHashes.TryGetValue($path, [ref]$known)) {
         $parts = $known.Split("`t")
@@ -635,7 +651,25 @@ function MPL-NewRecord {
     }
 }
 
+# Reading it is slow when many files are installed, so it's kept in memory until the file changes.
+$script:MPLRecordKept = $null
+$script:MPLRecordStamp = ''
+function MPL-RecordStamp {
+    $file = New-Object System.IO.FileInfo $MPL.Record
+    if (-not $file.Exists -or (MPL-JournalIsOurs)) { return '' }
+    return "$($file.FullName)|$($file.Length)|$($file.LastWriteTimeUtc.Ticks)"
+}
+
 function MPL-LoadRecord {
+    $stamp = MPL-RecordStamp
+    if ($stamp -and $stamp -eq $script:MPLRecordStamp) { return $script:MPLRecordKept }
+    $script:MPLRecordStamp = ''
+    $r = MPL-ReadRecord
+    if (-not $r.Broken) { $script:MPLRecordKept = $r; $script:MPLRecordStamp = $stamp }
+    return $r
+}
+
+function MPL-ReadRecord {
     $r = MPL-NewRecord
     if (-not (Test-Path -LiteralPath $MPL.Record)) { MPL-JournalMerge $r; return $r }
     try {
@@ -676,6 +710,8 @@ function MPL-SaveRecord($r) {
     }
     MPL-WriteText $MPL.Record ($out | ConvertTo-Json -Depth 6)
     if (MPL-JournalIsOurs) { Remove-Item -LiteralPath $MPL.Journal -Force -ErrorAction SilentlyContinue }   # it's all in the record now
+    $script:MPLRecordKept = $r
+    $script:MPLRecordStamp = MPL-RecordStamp
 }
 
 # Writing the whole record after every file is slow, so while files are being copied each one is
@@ -762,6 +798,12 @@ function MPL-PackageRoots([string]$dir) {
 
 # The (first) package folder inside $dir, or $null
 function MPL-PackageRoot([string]$dir) {
+    # nearly always the package folder itself: then there's no need to look any deeper
+    try {
+        foreach ($folder in [IO.Directory]::GetDirectories($dir)) {
+            if ($MPL.ScriptDirs -contains [IO.Path]::GetFileName($folder)) { return $dir }
+        }
+    } catch {}
     $roots = @(MPL-PackageRoots $dir)
     if ($roots.Count -gt 0) { return $roots[0] }
     return $null
@@ -809,11 +851,21 @@ function MPL-ReadMaster($s) {
 }
 
 # The files one package puts in the scripts folder: a list of @{ Src; Rel }. $filter: e.g. '*.lua'
+# During one Launch Moho the same packages are needed twice, so their lists are kept until it's done.
+$script:MPLPackageLists = $null            # $null: always look again
 function MPL-PackageFiles($s, $item, [string]$filter = '*') {
+    $key = "$($item.Path)|$filter"
+    if ($script:MPLPackageLists -and $script:MPLPackageLists.ContainsKey($key)) { return $script:MPLPackageLists[$key] }
+    $list = @(MPL-ListPackage $s $item $filter)
+    if ($null -ne $script:MPLPackageLists) { $script:MPLPackageLists[$key] = $list }
+    return $list
+}
+
+function MPL-ListPackage($s, $item, [string]$filter) {
     $out = New-Object System.Collections.Generic.List[object]
     if ($item.Loose) {
         $file = Get-Item -LiteralPath $item.Path
-        $out.Add(@{ Src = $file.FullName; Rel = (Join-Path (Join-Path 'menu' $s.LooseMenuFolder) $file.Name) })
+        $out.Add(@{ Src = $file.FullName; Rel = (Join-Path (Join-Path 'menu' $s.LooseMenuFolder) $file.Name); File = $file })
         return $out.ToArray()
     }
 
@@ -829,7 +881,7 @@ function MPL-PackageFiles($s, $item, [string]$filter = '*') {
         if (MPL-IsJunk $rel) { continue }
         # files loose at the top of a package (readme, licence, backups) don't belong in scripts
         if (-not $rel.Contains('\') -and -not $rel.Contains('/')) { continue }
-        $out.Add(@{ Src = $file.FullName; Rel = $rel })
+        $out.Add(@{ Src = $file.FullName; Rel = $rel; File = $file })
     }
     return $out.ToArray()
 }
@@ -868,7 +920,7 @@ function MPL-Apply($s, $chosenItems) {
     foreach ($item in $chosenItems) {
         foreach ($f in (MPL-PackageFiles $s $item)) {
             $k = $f.Rel.ToLower()
-            $candidate = @{ Src = $f.Src; Rel = $f.Rel; Package = $item.Name; Key = $item.Key }
+            $candidate = @{ Src = $f.Src; Rel = $f.Rel; Package = $item.Name; Key = $item.Key; File = $f.File }
             if (-not $want.ContainsKey($k)) { $want[$k] = $candidate; continue }
 
             $first = $want[$k]
@@ -884,20 +936,28 @@ function MPL-Apply($s, $chosenItems) {
         }
     }
 
+    MPL-Lap 'listing the ticked scripts'
+
     # --- 2. Take out what the launcher installed before, unless it's wanted again unchanged
     $removed = 0
     $kept = 0
+    # everything in Moho's scripts folder, listed once: rel path -> file
+    $inMoho = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::OrdinalIgnoreCase)
+    $scriptsBase = $scripts.TrimEnd('\', '/')
+    foreach ($file in (MPL-FilesIn $scriptsBase)) { $inMoho[$file.FullName.Substring($scriptsBase.Length + 1)] = $file }
+    MPL-Lap "listing Moho's scripts"
     if (-not $rec.Broken) {
         foreach ($k in @($rec.Files.Keys)) {
             $entry = $rec.Files[$k]
             $dest = Join-Path $scripts $entry.Rel
 
-            if (-not [IO.File]::Exists($dest)) {                 # already gone
+            $file = $null
+            if (-not $inMoho.TryGetValue($entry.Rel, [ref]$file) -and -not [IO.File]::Exists($dest)) {   # already gone
                 $rec.Files.Remove($k)
                 $changed = $true
                 continue
             }
-            $hashNow = MPL-Hash $dest
+            $hashNow = MPL-Hash $dest $file
             if ($hashNow -ne $entry.Hash) {
                 # You edited it in Moho's scripts folder. Save the edit into your library, so the
                 # launcher keeps your version from now on. Never overwrite anything without a backup.
@@ -913,6 +973,7 @@ function MPL-Apply($s, $chosenItems) {
                         [void](MPL-BackupLibraryFile $s $libraryCopy 'before-your-edit')
                         Copy-Item -LiteralPath $dest -Destination $libraryCopy -Force -ErrorAction Stop
                         $entry.Hash = $hashNow
+                        if ($want.ContainsKey($k)) { $want[$k].File = $null }       # it just changed: look again
                         MPL-SaveRecord $rec
                         MPL-Note "Saved your changes to $(Split-Path -Leaf $entry.Rel) ($($entry.Package)) in your library."
                     } catch {
@@ -931,7 +992,7 @@ function MPL-Apply($s, $chosenItems) {
                     continue
                 }
             }
-            if ($want.ContainsKey($k) -and (MPL-Hash $want[$k].Src) -eq $hashNow) {
+            if ($want.ContainsKey($k) -and (MPL-Hash $want[$k].Src $want[$k].File) -eq $hashNow) {
                 $kept++                                          # wanted again, same version: leave it
                 continue
             }
@@ -951,6 +1012,8 @@ function MPL-Apply($s, $chosenItems) {
         }
     }
 
+    MPL-Lap 'comparing and removing'
+
     # --- 3. Copy in the chosen packages
     $added = 0
     $alreadyYours = 0
@@ -959,9 +1022,9 @@ function MPL-Apply($s, $chosenItems) {
         if ($rec.Files.ContainsKey($k)) { continue }             # kept in step 2
         $w = $want[$k]
         $dest = Join-Path $scripts $w.Rel
-        $sourceHash = MPL-Hash $w.Src
+        $sourceHash = MPL-Hash $w.Src $w.File
 
-        if ([IO.File]::Exists($dest)) {
+        if ([IO.File]::Exists($dest)) {                          # asked afresh: a file may have been removed above
             # A file the launcher didn't put there. It's yours, so it's left exactly as it is
             # (and not recorded, so unticking never removes it).
             if ((MPL-Hash $dest) -eq $sourceHash) {
@@ -1004,6 +1067,7 @@ function MPL-Apply($s, $chosenItems) {
         $changed = $true
         if ($lastSave.Elapsed.TotalSeconds -gt 5) { MPL-SaveRecord $rec; $lastSave.Restart() }
     }
+    MPL-Lap 'copying'
     if ($changed) { MPL-SaveRecord $rec }
     MPL-SaveHashes
 
@@ -1247,14 +1311,21 @@ function MPL-FindMohoInstalled($s) {
     }
     if ($found.Count -eq 0) { return @() }                       # nothing to look up
 
-    $inLibrary = @{}                       # package keys and every .lua name in the library
-    foreach ($entry in @(Get-ChildItem -LiteralPath $s.MasterFolder -Directory) + @(Get-ChildItem -LiteralPath $s.MasterFolder -File -Filter '*.lua')) {
-        $inLibrary[(MPL-Key $entry.Name)] = $true
-        if ($entry.PSIsContainer) {
-            foreach ($lua in (MPL-FilesIn $entry.FullName '*.lua')) { $inLibrary[$lua.BaseName.ToLower()] = $true }
+    # Is it in the library? The scripts first; the _ folders (backups) only if something's still unknown.
+    $entries = @(Get-ChildItem -LiteralPath $s.MasterFolder -Directory) + @(Get-ChildItem -LiteralPath $s.MasterFolder -File -Filter '*.lua')
+    foreach ($backups in @($false, $true)) {
+        $inLibrary = @{}                   # package keys and every .lua name
+        foreach ($entry in $entries) {
+            if ($entry.Name.StartsWith('_') -ne $backups) { continue }
+            $inLibrary[(MPL-Key $entry.Name)] = $true
+            if ($entry.PSIsContainer) {
+                foreach ($lua in (MPL-FilesIn $entry.FullName '*.lua')) { $inLibrary[$lua.BaseName.ToLower()] = $true }
+            }
         }
+        $found = @($found | Where-Object { -not $inLibrary.ContainsKey($_.Name.ToLower()) })
+        if ($found.Count -eq 0) { return @() }
     }
-    return @($found | Where-Object { -not $inLibrary.ContainsKey($_.Name.ToLower()) } | Sort-Object Name)
+    return @($found | Sort-Object Name)
 }
 
 # Add those scripts to the library, ticked, in the Unsorted column. Nothing changes in Moho:

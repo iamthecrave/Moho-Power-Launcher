@@ -60,7 +60,11 @@ namespace CheesoidMPL {
 $ErrorActionPreference = 'Stop'
 
 $Self = $MyInvocation.MyCommand.Path
+$beforeCode = $ScriptClock.Elapsed.TotalSeconds
 . (Join-Path $PSScriptRoot 'MPL-Common.ps1')
+$script:MPLLaps.Add(("Windows parts {0:0.0}" -f $beforeCode))
+$script:MPLLaps.Add(("code {0:0.0}" -f ($ScriptClock.Elapsed.TotalSeconds - $beforeCode)))
+$script:MPLClock.Restart()
 $Icon = $null
 try { $Icon = New-Object System.Drawing.Icon (Join-Path $PSScriptRoot 'MohoPowerLauncher.ico') } catch {}
 
@@ -94,6 +98,7 @@ function Reopen-Launcher {
 }
 
 $S = MPL-LoadSettings
+MPL-Lap 'settings'
 
 
 # ==========================================================================
@@ -414,23 +419,21 @@ function Show-UntickedDialog($strays) {
     return $picked
 }
 
-try {
-    $found = @(MPL-FindMohoInstalled $S)
-    if ($found.Count -gt 0) {
-        $added = @(MPL-AddMohoInstalled $S $found)
-        MPL-SaveLog
-        if ($added.Count -gt 0) { Show-AddedNotice $added }
-        $S = MPL-LoadSettings                     # the ticks changed
-        # Installed again through Moho: you want it, so a hidden script shows again
-        $back = @($added | ForEach-Object { $_.Key } | Where-Object { @($S.Hidden) -contains $_ })
-        if ($back.Count -gt 0) {
-            $S.Hidden = [string[]]@($S.Hidden | Where-Object { $back -notcontains $_ })
-            MPL-SaveSettings $S
-            MPL-Log "Shown again (installed through Moho): $($back -join ', ')"
-        }
+# Add what MPL-FindMohoInstalled found. It looks just after the window appears, so the window
+# doesn't wait for it; if there's something to add, the window closes, this runs, and it reopens.
+$script:FoundInMoho = @()
+function Add-FromMoho($found) {
+    $added = @(MPL-AddMohoInstalled $S $found)
+    MPL-SaveLog
+    if ($added.Count -gt 0) { Show-AddedNotice $added }
+    $now = MPL-LoadSettings                       # the ticks changed
+    # Installed again through Moho: you want it, so a hidden script shows again
+    $back = @($added | ForEach-Object { $_.Key } | Where-Object { @($now.Hidden) -contains $_ })
+    if ($back.Count -gt 0) {
+        $now.Hidden = [string[]]@($now.Hidden | Where-Object { $back -notcontains $_ })
+        MPL-SaveSettings $now
+        MPL-Log "Shown again (installed through Moho): $($back -join ', ')"
     }
-} catch {
-    [void](MPL-Box ("Couldn't check for scripts installed through Moho: " + $_.Exception.Message) 'Warning')
 }
 
 
@@ -438,7 +441,9 @@ try {
 #  The library and what's ticked
 # ==========================================================================
 
+MPL-Lap 'other'
 $AllItems = @(MPL-ReadMaster $S)
+MPL-Lap 'library'
 # Hide/Show...: hidden scripts stay in the library but aren't shown here, so they aren't installed
 $Hidden = @($S.Hidden)
 $Items = @($AllItems | Where-Object { $Hidden -notcontains $_.Key })
@@ -448,8 +453,8 @@ $PreviouslyTicked = @($S.Selected)
 $TickState = @{}
 foreach ($item in $Items) { if ($PreviouslyTicked -contains $item.Key) { $TickState[$item.Key] = $true } }
 
-# Text to search for each script (see MPL-SearchIndex). Built just after the window appears, or
-# sooner if a search needs it, so the window doesn't wait for it.
+# Text to search for each script (see MPL-SearchIndex). Built the first time you search, so the
+# window doesn't wait for it.
 $script:SearchIndex = $null
 function Build-SearchIndex {
     if ($null -ne $script:SearchIndex) { return }
@@ -1210,27 +1215,49 @@ if ($global:MPLLaunchNow) {
     $global:MPLLaunchNow = $false
     $result = 'OK'
 } else {
-    $indexTimer = New-Object System.Windows.Forms.Timer
-    $indexTimer.Interval = 200
-    $indexTimer.Add_Tick({ $indexTimer.Stop(); Build-SearchIndex })
+    MPL-Lap 'building the window'
+    $afterTimer = New-Object System.Windows.Forms.Timer
+    $afterTimer.Interval = 200
+    $afterTimer.Add_Tick({
+        $afterTimer.Stop()
+        try {
+            $script:FoundInMoho = @(MPL-FindMohoInstalled $S)
+            MPL-Log ("Timing: looking for scripts installed through Moho {0:0.0} s (after the window opened)" -f $script:MPLClock.Elapsed.TotalSeconds)
+            if ($script:FoundInMoho.Count -gt 0) {
+                Save-Choices (Get-TickedKeys)
+                $form.Tag = 'found'
+                $form.DialogResult = 'Retry'
+                $form.Close()
+            }
+        } catch {
+            [void](MPL-Box ("Couldn't check for scripts installed through Moho: " + $_.Exception.Message) 'Warning')
+        }
+    })
     $form.Add_Shown({
-        if (-not $global:MPLOpenTimed) {              # once: not when the launcher reopens itself
+        MPL-Lap 'showing it'
+        $steps = MPL-Laps
+        $what = 'window reopened'
+        if (-not $global:MPLOpenTimed) {
             $global:MPLOpenTimed = $true
+            $what = 'window open'
             try {
                 $total = ((Get-Date) - (Get-Process -Id $PID).StartTime).TotalSeconds
-                MPL-Log ("Timing: window open after {0:0.0} s ({1:0.0} s of that was Windows PowerShell starting)" -f $total, ($total - $ScriptClock.Elapsed.TotalSeconds))
+                $what = "window open after {0:0.0} s: PowerShell starting {1:0.0}" -f $total, ($total - $ScriptClock.Elapsed.TotalSeconds)
             } catch {}
         }
-        $indexTimer.Start()
+        MPL-Log "Timing: $what, $steps"
+        MPL-SaveLog
+        $script:MPLClock.Restart()
+        $afterTimer.Start()
     })
     $result = $form.ShowDialog()
-    $indexTimer.Dispose()
+    $afterTimer.Dispose()
 }
 
 if ($result -eq 'Retry') {
     $what = [string]$form.Tag
     $form.Dispose()
-    if ($what -ne 'refresh') { $global:MPLSearch = '' }   # a moved script keeps the search; anything else starts clear
+    if ($what -ne 'refresh' -and $what -ne 'found') { $global:MPLSearch = '' }   # a moved script keeps the search; anything else starts clear
     try {
         switch ($what) {
             'install'  { & (Join-Path $PSScriptRoot 'MPL-InstallScript.ps1') }
@@ -1238,6 +1265,7 @@ if ($result -eq 'Retry') {
             'hide'     { & (Join-Path $PSScriptRoot 'MPL-HideShow.ps1') }
             'settings' { [void](Show-SettingsDialog) }
             'columns'  { Show-ColumnsDialog }
+            'found'    { Add-FromMoho $script:FoundInMoho }
             'refresh'  { }
         }
     } catch {
@@ -1250,11 +1278,14 @@ if ($result -ne 'OK') { exit 0 }
 # ---------- Launch Moho ----------
 
 $LaunchClock = [Diagnostics.Stopwatch]::StartNew()
+[void](MPL-Laps)                                  # start the steps afresh
+$script:MPLPackageLists = @{}                     # see MPL-PackageFiles
 $script:LastConfig = ''
 if ($configList.SelectedIndex -ge 0) { $script:LastConfig = [string]$configList.SelectedItem }
 $chosen = @(Get-TickedItems)                      # hidden by a search or not
 Save-Choices @($chosen | ForEach-Object { $_.Key })
 $form.Dispose()
+MPL-Lap 'saving ticks'
 
 # Moho must be closed while its scripts change. Back to the launcher if it isn't.
 if (Get-Process -Name 'Moho' -ErrorAction SilentlyContinue) {
@@ -1279,10 +1310,12 @@ if (-not (MPL-SameFolder $mohoReads $S.ContentFolder)) {
     if ($answer -ne 'Yes') { Reopen-Launcher }
 }
 
+MPL-Lap "checking Moho"
 try {
     MPL-Log "Launch: $($chosen.Count) scripts ticked. Moho: $($S.MohoPath)"
     # #14: not ticked, but Moho would load them anyway. Ask before changing anything.
     $strays = @(MPL-FindUnticked $S $AllItems $chosen)
+    MPL-Lap 'strays'
     if ($strays.Count -gt 0) {
         $LaunchClock.Stop()                       # not counting the time you take to answer
         $picked = Show-UntickedDialog $strays
@@ -1297,9 +1330,9 @@ try {
         }
     }
     $LaunchClock.Start()
-    $checked = $LaunchClock.Elapsed.TotalSeconds
+    $script:MPLClock.Restart()
     [void](MPL-Apply $S $chosen)
-    $applied = $LaunchClock.Elapsed.TotalSeconds
+    MPL-Lap 'finishing'
     if ($script:MPLConflicts.Count -gt 0) {
         # #10: the library has different versions of scripts already in Moho. Ask once.
         $names = @($script:MPLConflicts | ForEach-Object { "  " + (Split-Path -Leaf $_.Rel) + "   (" + $_.Package + ")" } | Select-Object -First 12)
@@ -1312,9 +1345,10 @@ try {
         else { MPL-KeepMine $S $script:MPLConflicts.ToArray() }
         $script:MPLConflicts.Clear()
     }
-    $toolbarFrom = $LaunchClock.Elapsed.TotalSeconds
+    $script:MPLClock.Restart()
     MPL-Log (MPL-ToolbarApply $S)
-    MPL-Log ("Timing: launch checks {0:0.0} s, scripts {1:0.0} s, toolbar {2:0.0} s" -f $checked, ($applied - $checked), ($LaunchClock.Elapsed.TotalSeconds - $toolbarFrom))
+    MPL-Lap 'toolbar'
+    MPL-Log ("Timing: launch {0:0.0} s: {1}" -f $LaunchClock.Elapsed.TotalSeconds, (MPL-Laps))
 } catch {
     MPL-Log ("ERROR: " + $_.Exception.Message)
     MPL-SaveLog
