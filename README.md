@@ -16,7 +16,6 @@ Choose the Moho scripts you want to load at Moho run time. Feature rich and FREE
 ## What's New in 1.3.1 (this section written by AI)
 
 - **Faster:** Launch Moho no longer re-reads scripts that haven't changed, and it copies and removes several files at a time. The bigger your library, the more you'll notice.
-- **Helpers:** a script can include a small helper program that starts along with Moho (see *How it works*).
 
 ## What's New in 1.3.0 (this section written by AI)
 
