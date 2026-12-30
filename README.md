@@ -13,6 +13,11 @@ Choose the Moho scripts you want to load at Moho run time. Feature rich and FREE
 ## Main Features 
 <img width="1330" height="799" alt="launcher 1 2 0 windows" src="https://github.com/user-attachments/assets/2b65286e-805f-49a7-9dd0-415230063fee" />
 
+## What's New in 1.3.1 (this section written by AI)
+
+- **Faster:** Launch Moho no longer re-reads scripts that haven't changed, and it copies and removes several files at a time. The bigger your library, the more you'll notice.
+- **Helpers:** a script can include a small helper program that starts along with Moho (see *How it works*).
+
 ## What's New in 1.3.0 (this section written by AI)
 
 - **Hide/Show:** keep scripts you don't use out of sight without deleting them.
@@ -52,6 +57,7 @@ Choose the Moho scripts you want to load at Moho run time. Feature rich and FREE
 - **Deleting a script.** Drag it onto the trash can at the bottom left, or right-click it and choose **Delete**, then click **Burn It!** This deletes it from your library for good and can't be undone. Its files come out of Moho at the next Launch Moho.
 - **Not ticked, but still in Moho?** If a script you haven't ticked is in Moho's scripts folder and the launcher didn't put it there, Launch Moho asks what to do: **Take out of Moho** (moves it to a Scripts To Delete folder; nothing is deleted), **Tick it** (it loads, and from then on you turn it on and off in the launcher) or **Never warn again about this file** (it keeps loading, even when it isn't ticked).
 - **A different version already in Moho?** If Moho's scripts folder has a copy the launcher didn't put there, and your library has a different version, the launcher asks once: use the library's version (your copy is backed up first), or keep yours. If you keep yours, it asks again only when the library version changes.
+- **Scripts with a helper program.** If a script you've ticked includes a file called `start_with_moho.vbs`, the launcher runs it in the background just before Moho starts. It runs as a normal Windows program, so only tick scripts from people you trust.
 - **Your own scripts are safe.** By itself, the launcher only ever removes files it put there. Anything else moves only if you click **Take out of Moho**.
 
 ## Requirements
